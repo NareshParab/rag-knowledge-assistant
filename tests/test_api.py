@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from rag.api.app import create_app
+from rag.config import Settings
+from tests.helpers import make_encrypted_pdf
+from tests.test_pipeline import CARBON, COOKING
+
+
+@pytest.fixture
+def client(tmp_path, embedder):
+    settings = Settings(
+        data_dir=tmp_path / "d", embedder="fake", max_upload_bytes=64 * 1024, _env_file=None
+    )
+    return TestClient(create_app(settings, embedder))
+
+
+def upload(client, kb_id, name, data):
+    return client.post(
+        f"/api/knowledge-bases/{kb_id}/documents",
+        files={"file": (name, data, "application/octet-stream")},
+    )
+
+
+def make_kb(client, name="Policy"):
+    r = client.post("/api/knowledge-bases", json={"name": name, "description": "demo"})
+    assert r.status_code == 201
+    return r.json()["id"]
+
+
+def test_health_and_security_headers(client):
+    r = client.get("/api/health")
+    assert r.json() == {"status": "ok"}
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["referrer-policy"] == "no-referrer"
+
+
+def test_create_list_and_get_knowledge_base(client):
+    kb_id = make_kb(client)
+    assert [k["name"] for k in client.get("/api/knowledge-bases").json()] == ["Policy"]
+    got = client.get(f"/api/knowledge-bases/{kb_id}").json()
+    assert got["versions"][0]["status"] == "ACTIVE"
+
+
+def test_duplicate_name_and_unknown_ids(client):
+    make_kb(client)
+    assert client.post("/api/knowledge-bases", json={"name": "Policy"}).status_code == 409
+    assert client.post("/api/knowledge-bases", json={"name": ""}).status_code == 422
+    assert client.get("/api/knowledge-bases/999").status_code == 404
+    assert upload(client, 999, "a.md", b"# x\n\nbody text here").status_code == 404
+
+
+def test_upload_list_and_delete_document(client):
+    kb_id = make_kb(client)
+    r = upload(client, kb_id, "carbon.md", CARBON)
+    assert r.status_code == 201
+    body = r.json()
+    assert body["status"] == "INDEXED" and body["chunk_count"] >= 2
+
+    docs = client.get(f"/api/knowledge-bases/{kb_id}/documents").json()
+    assert [d["filename"] for d in docs] == ["carbon.md"]
+    assert docs[0]["chunk_count"] == body["chunk_count"]
+    assert "stored_path" not in docs[0]  # server paths never leave the server
+
+    assert client.delete(f"/api/documents/{body['document_id']}").status_code == 204
+    assert client.get(f"/api/knowledge-bases/{kb_id}/documents").json() == []
+    assert client.delete(f"/api/documents/{body['document_id']}").status_code == 404
+
+
+def test_rejections_are_reported_not_raised(client):
+    kb_id = make_kb(client)
+    bad = upload(client, kb_id, "evil.exe", b"MZ" * 50).json()
+    assert bad["status"] == "REJECTED" and "Unsupported" in bad["reason"]
+    locked = upload(client, kb_id, "locked.pdf", make_encrypted_pdf()).json()
+    assert locked["status"] == "REJECTED"
+    docs = client.get(f"/api/knowledge-bases/{kb_id}/documents").json()
+    assert [(d["filename"], d["status"]) for d in docs] == [("locked.pdf", "REJECTED")]
+
+
+def test_oversized_upload_is_refused_with_413(client):
+    kb_id = make_kb(client)
+    assert upload(client, kb_id, "big.txt", b"x" * (70 * 1024)).status_code == 413
+
+
+def test_path_traversal_filename_is_neutralised(client):
+    kb_id = make_kb(client)
+    r = upload(client, kb_id, "../../../etc/evil.md", CARBON).json()
+    assert r["filename"] == "evil.md"
+
+
+def test_replace_the_knowledge_end_to_end(client):
+    """Delete the old data, add the new data: the knowledge base switches over."""
+    kb_id = make_kb(client)
+    upload(client, kb_id, "carbon.md", CARBON)
+    v1 = client.get(f"/api/knowledge-bases/{kb_id}").json()["active_version_id"]
+
+    r = client.post(f"/api/knowledge-bases/{kb_id}/versions")
+    assert r.status_code == 201
+    assert client.post(f"/api/knowledge-bases/{kb_id}/versions").status_code == 409
+
+    v2 = next(v["id"] for v in r.json()["versions"] if v["status"] == "BUILDING")
+    up = upload(client, kb_id, "cooking.md", COOKING).json()
+    assert up["version_id"] == v2
+
+    # the old version is still active and serving while the new one builds
+    assert client.get(f"/api/knowledge-bases/{kb_id}").json()["active_version_id"] == v1
+
+    done = client.post(f"/api/versions/{v2}/activate")
+    assert done.status_code == 200
+    assert done.json()["active_version_id"] == v2
+    names = [d["filename"] for d in client.get(f"/api/knowledge-bases/{kb_id}/documents").json()]
+    assert names == ["cooking.md"]
+
+
+def test_delete_knowledge_base(client):
+    kb_id = make_kb(client)
+    upload(client, kb_id, "carbon.md", CARBON)
+    assert client.delete(f"/api/knowledge-bases/{kb_id}").status_code == 204
+    assert client.get("/api/knowledge-bases").json() == []
