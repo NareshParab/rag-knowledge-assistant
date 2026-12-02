@@ -1,0 +1,18 @@
+{"id": "Q01", "question": "When must the annual emissions report be submitted?", "expected": ["by 30 September of the year following"]}
+{"id": "Q02", "question": "Which form is used to file the annual report?", "expected": ["Form HX-7"]}
+{"id": "Q03", "question": "How long do operators need to keep their supporting records?", "expected": ["seven years after the end"]}
+{"id": "Q04", "question": "Can a ship operator's own employee act as its verifier?", "expected": ["Persons employed by an operator cannot act"]}
+{"id": "Q05", "question": "How many days does a verifier have to tell the Authority after losing independence?", "expected": ["within 5 working days"]}
+{"id": "Q06", "question": "What is the weekly penalty for filing the report late?", "expected": ["250 euro for each week"]}
+{"id": "Q07", "question": "What is the maximum fine for knowingly giving false information?", "expected": ["up to 100,000 euro"]}
+{"id": "Q08", "question": "How long do I have to appeal a penalty decision?", "expected": ["within 21 days of receiving it"]}
+{"id": "Q09", "question": "Which form do verifier applicants use?", "expected": ["Form AC-3"]}
+{"id": "Q10", "question": "What difference between reported and verified totals counts as a material misstatement?", "expected": ["more than 5 percent"]}
+{"id": "Q11", "question": "How often must flow meters be recalibrated?", "expected": ["renewed every two years"]}
+{"id": "Q12", "question": "What can an operator do if the flow meter breaks down?", "expected": ["bunker delivery notes for no longer than 14 days"]}
+{"id": "Q13", "question": "Are small vessels covered by the rules?", "expected": ["Vessels under 400 gross tonnage are outside"]}
+{"id": "Q14", "question": "What interest is charged on unpaid penalties?", "expected": ["2 percent per month"]}
+{"id": "Q15", "question": "What must an operator with no port calls file?", "expected": ["nil report"]}
+{"id": "Q16", "question": "Is a report without a verifier's statement accepted?", "expected": ["will not be accepted", "treated as not filed"]}
+{"id": "Q17", "question": "Who decides appeals and how long does it take?", "expected": ["decides appeals within 90 days"]}
+{"id": "Q18", "question": "Can the Authority publish data about my individual ship?", "expected": ["only with the written consent of the operator"]}

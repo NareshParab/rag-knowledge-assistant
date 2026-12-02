@@ -120,3 +120,29 @@ def test_delete_knowledge_base(client):
     upload(client, kb_id, "carbon.md", CARBON)
     assert client.delete(f"/api/knowledge-bases/{kb_id}").status_code == 204
     assert client.get("/api/knowledge-bases").json() == []
+
+
+def test_search_endpoint_returns_hits_and_a_trace(client):
+    kb_id = make_kb(client)
+    upload(client, kb_id, "carbon.md", CARBON)
+    r = client.post(
+        f"/api/knowledge-bases/{kb_id}/search",
+        json={"query": "penalty per certificate", "top_k": 3},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["hits"] and "penalty" in body["hits"][0]["text"].lower()
+    assert {"filename", "section_path", "page_start", "keyword_rank", "vector_rank"} <= set(
+        body["hits"][0]
+    )
+    assert body["trace"]["mode"] == "hybrid" and "total_ms" in body["trace"]["timings_ms"]
+
+
+def test_search_endpoint_validates_input(client):
+    kb_id = make_kb(client)
+    url = f"/api/knowledge-bases/{kb_id}/search"
+    assert client.post(url, json={"query": ""}).status_code == 422
+    assert client.post(url, json={"query": "x", "mode": "magic"}).status_code == 422
+    assert client.post(url, json={"query": "x", "top_k": 0}).status_code == 422
+    assert client.post(url, json={"query": "x", "top_k": 31}).status_code == 422
+    assert client.post("/api/knowledge-bases/999/search", json={"query": "x"}).status_code == 404

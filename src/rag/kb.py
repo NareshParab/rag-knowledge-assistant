@@ -183,3 +183,13 @@ def list_documents(conn: sqlite3.Connection, version_id: int) -> list[dict]:
         (version_id,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def active_version(conn: sqlite3.Connection, kb_id: int) -> sqlite3.Row:
+    """The version that answers questions: the active one, never one still being built."""
+    return _row(
+        conn,
+        "SELECT v.* FROM kb_versions v JOIN knowledge_bases k ON k.active_version_id = v.id "
+        "WHERE k.id = ?",
+        (kb_id,),
+    )

@@ -4,7 +4,7 @@ import json
 import sqlite3
 import threading
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -16,11 +16,18 @@ from rag.db import connect, migrate
 from rag.embed import Embedder, make_embedder
 from rag.errors import ConflictError, NotFoundError
 from rag.ingest.pipeline import ingest_document
+from rag.retrieve import search_kb
 
 
 class KbCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    top_k: int = Field(default=8, ge=1, le=30)
+    mode: Literal["hybrid", "keyword", "vector"] = "hybrid"
 
 
 def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
@@ -127,6 +134,11 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
         version_id = kb.target_version(conn, kb_id)
         result = ingest_document(conn, version_id, file.filename, data, emb, settings)
         return {"version_id": version_id, **result.__dict__}
+
+    @app.post("/api/knowledge-bases/{kb_id}/search")
+    def search(kb_id: int, body: SearchRequest, conn: Conn, emb: Emb) -> dict:
+        result = search_kb(conn, kb_id, emb, body.query, mode=body.mode, top_k=body.top_k)
+        return {"hits": [h.to_dict() for h in result.hits], "trace": result.trace}
 
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:
