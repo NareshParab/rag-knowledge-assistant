@@ -26,4 +26,4 @@ Operators shall keep the supporting records for seven years after the end of the
 
 ## Article 7: Confidentiality
 
-Commercial information submitted under these Rules is treated as confidential by the Authority. Aggregated emission totals for each harbour are published every year. Individual vessel data is published only with the written consent of the operator.
+Commercial information submitted under these Rules is treated as confidential by the Northern Coast Authority (NCA). Aggregated emission totals for each harbour are published every year. Individual vessel data is published only with the written consent of the operator.

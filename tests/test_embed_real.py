@@ -14,10 +14,10 @@ def cos(a, b):
 
 
 @pytest.fixture(scope="module")
-def real(tmp_path_factory):
+def real(model_cache):
     from rag.embed import FastEmbedder
 
-    return FastEmbedder("BAAI/bge-small-en-v1.5", tmp_path_factory.mktemp("models"))
+    return FastEmbedder("BAAI/bge-small-en-v1.5", model_cache)
 
 
 def test_dimensions_and_normalisation(real):

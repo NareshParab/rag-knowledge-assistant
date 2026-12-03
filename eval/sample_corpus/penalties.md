@@ -14,7 +14,7 @@ A report that is filed without a verification statement is treated as not filed.
 
 ## Appeals
 
-An operator may appeal a penalty decision to the Harbour Review Board within 21 days of receiving it. The appeal must be made in writing and must explain why the decision is wrong. The Board decides appeals within 90 days. Filing an appeal does not pause the penalty unless the Board orders it.
+An operator may appeal a penalty decision to the Harbour Review Board (HRB) within 21 days of receiving it. The appeal must be made in writing and must explain why the decision is wrong. The Board decides appeals within 90 days. Filing an appeal does not pause the penalty unless the Board orders it.
 
 ## Payment
 

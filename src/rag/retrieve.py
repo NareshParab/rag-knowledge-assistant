@@ -7,7 +7,6 @@ Every stage's rank and score is kept on the hit, which is what the pipeline insp
 
 from __future__ import annotations
 
-import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -18,83 +17,11 @@ import sqlite_vec
 from rag import db, kb
 from rag.embed import Embedder
 from rag.errors import ConflictError
+from rag.glossary import expand_query
+from rag.rerank import Reranker
+from rag.retrieve_text import STOPWORDS, fts_query  # noqa: F401
 
 Mode = Literal["hybrid", "keyword", "vector"]
-
-_WORD = re.compile(r"[a-z0-9]+")
-STOPWORDS = frozenset(
-    [
-        "a",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "been",
-        "by",
-        "can",
-        "could",
-        "do",
-        "does",
-        "for",
-        "from",
-        "has",
-        "have",
-        "how",
-        "i",
-        "if",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "may",
-        "of",
-        "on",
-        "or",
-        "shall",
-        "should",
-        "that",
-        "the",
-        "their",
-        "there",
-        "these",
-        "this",
-        "those",
-        "to",
-        "was",
-        "were",
-        "what",
-        "when",
-        "where",
-        "which",
-        "who",
-        "whom",
-        "why",
-        "will",
-        "with",
-        "would",
-        "you",
-        "your",
-    ]
-)
-
-
-def fts_query(text: str) -> str | None:
-    """Turn free text into a safe FTS5 query: quoted terms joined by OR.
-
-    Only letters and digits survive, so user input can never inject FTS operators
-    (AND, NEAR, quotes, parentheses, column filters). Stop words are dropped.
-    """
-    seen: dict[str, None] = {}
-    for t in _WORD.findall(text.lower()):
-        if t in STOPWORDS or (len(t) < 2 and not t.isdigit()):
-            continue
-        seen.setdefault(t)
-    if not seen:
-        return None
-    return " OR ".join(f'"{t}"' for t in seen)
 
 
 def keyword_search(
@@ -149,16 +76,19 @@ class Hit:
     page_start: int | None
     page_end: int | None
     text: str
-    score: float  # final ranking score (RRF for hybrid; the stage's own score otherwise)
+    score: float  # final ranking score (the reranker's if used, else the fused/stage score)
     keyword_rank: int | None = None
     keyword_score: float | None = None
     vector_rank: int | None = None
     vector_similarity: float | None = None
+    fused_score: float | None = None
+    pre_rerank_rank: int | None = None
+    rerank_score: float | None = None
 
     def to_dict(self, snippet_chars: int | None = 400) -> dict:
         d = dict(self.__dict__)
         if snippet_chars is not None and len(self.text) > snippet_chars:
-            d["text"] = self.text[: snippet_chars - 1].rstrip() + "…"
+            d["text"] = self.text[: snippet_chars - 1].rstrip() + "\u2026"
         return d
 
 
@@ -181,6 +111,12 @@ def _load_hits(conn: sqlite3.Connection, ids: list[int]) -> dict[int, sqlite3.Ro
     return {int(r["id"]): r for r in rows}
 
 
+def passage_for_reranking(row: sqlite3.Row) -> str:
+    """Passage text plus its heading context, so "Article 3: Penalties" counts as evidence."""
+    head = " > ".join(p for p in (row["title"], row["section_path"]) if p)
+    return f"{head}\n{row['text']}" if head else row["text"]
+
+
 def search_version(
     conn: sqlite3.Connection,
     version_id: int,
@@ -191,19 +127,26 @@ def search_version(
     top_k: int = 8,
     candidates: int = 30,
     rrf_k: int = 60,
+    reranker: Reranker | None = None,
+    rerank_depth: int = 20,
+    glossary: dict[str, str] | None = None,
 ) -> SearchResult:
     t0 = time.perf_counter()
-    kw: list[tuple[int, float]] = []
-    vec: list[tuple[int, float]] = []
     timings: dict[str, float] = {}
 
+    search_text, expansions = (query, [])
+    if glossary:
+        search_text, expansions = expand_query(query, glossary)
+
+    kw: list[tuple[int, float]] = []
+    vec: list[tuple[int, float]] = []
     if mode in ("hybrid", "keyword"):
         t = time.perf_counter()
-        kw = keyword_search(conn, version_id, query, candidates)
+        kw = keyword_search(conn, version_id, search_text, candidates)
         timings["keyword_ms"] = round((time.perf_counter() - t) * 1000, 2)
     if mode in ("hybrid", "vector"):
         t = time.perf_counter()
-        vec = vector_search(conn, version_id, embedder, query, candidates)
+        vec = vector_search(conn, version_id, embedder, search_text, candidates)
         timings["vector_ms"] = round((time.perf_counter() - t) * 1000, 2)
 
     kw_rank = {cid: i for i, (cid, _) in enumerate(kw, start=1)}
@@ -217,9 +160,24 @@ def search_version(
         fused = {c: -s for c, s in kw}  # higher is better
     else:
         fused = dict(vec)
-    order = sorted(fused, key=lambda c: (-fused[c], c))[:top_k]
+    fused_order = sorted(fused, key=lambda c: (-fused[c], c))
+    pre_rank = {c: i for i, c in enumerate(fused_order, start=1)}
 
-    rows = _load_hits(conn, order)
+    rerank_scores: dict[int, float] = {}
+    if reranker is not None and fused_order:
+        t = time.perf_counter()
+        pool = fused_order[: max(rerank_depth, top_k)]
+        pool_rows = _load_hits(conn, pool)
+        pool = [c for c in pool if c in pool_rows]
+        scores = reranker.score(search_text, [passage_for_reranking(pool_rows[c]) for c in pool])
+        rerank_scores = dict(zip(pool, scores, strict=True))
+        order = sorted(pool, key=lambda c: (-rerank_scores[c], pre_rank[c]))[:top_k]
+        rows = pool_rows
+        timings["rerank_ms"] = round((time.perf_counter() - t) * 1000, 2)
+    else:
+        order = fused_order[:top_k]
+        rows = _load_hits(conn, order)
+
     hits = [
         Hit(
             chunk_id=c,
@@ -230,11 +188,14 @@ def search_version(
             page_start=rows[c]["page_start"],
             page_end=rows[c]["page_end"],
             text=rows[c]["text"],
-            score=fused[c],
+            score=rerank_scores[c] if c in rerank_scores else fused[c],
             keyword_rank=kw_rank.get(c),
             keyword_score=kw_score.get(c),
             vector_rank=vec_rank.get(c),
             vector_similarity=vec_sim.get(c),
+            fused_score=fused.get(c),
+            pre_rerank_rank=pre_rank.get(c) if rerank_scores else None,
+            rerank_score=rerank_scores.get(c),
         )
         for c in order
         if c in rows
@@ -243,20 +204,40 @@ def search_version(
     trace = {
         "mode": mode,
         "version_id": version_id,
-        "fts_query": fts_query(query) if mode != "vector" else None,
+        "query": query,
+        "search_text": search_text,
+        "expansions": expansions,
+        "fts_query": fts_query(search_text) if mode != "vector" else None,
         "keyword_candidates": len(kw),
         "vector_candidates": len(vec),
         "best_vector_similarity": max(vec_sim.values()) if vec_sim else None,
+        "reranked": bool(rerank_scores),
+        "rerank_model": reranker.model_id if rerank_scores and reranker else None,
+        "rerank_depth": rerank_depth if rerank_scores else None,
         "timings_ms": timings,
     }
     return SearchResult(hits, trace)
 
 
 def search_kb(
-    conn: sqlite3.Connection, kb_id: int, embedder: Embedder, query: str, **kwargs: object
+    conn: sqlite3.Connection,
+    kb_id: int,
+    embedder: Embedder,
+    query: str,
+    *,
+    expand: bool = True,
+    **kwargs: object,
 ) -> SearchResult:
     """Search the ACTIVE version of a knowledge base (never one still being built)."""
     version = kb.active_version(conn, kb_id)
     if version["embedding_model"] != embedder.model_id:
         raise ConflictError("This knowledge base was indexed with a different embedding model.")
-    return search_version(conn, int(version["id"]), embedder, query, **kwargs)  # type: ignore[arg-type]
+    glossary = kb.get_glossary(conn, kb_id) if expand else None
+    return search_version(
+        conn,
+        int(version["id"]),
+        embedder,
+        query,
+        glossary=glossary,
+        **kwargs,  # type: ignore[arg-type]
+    )

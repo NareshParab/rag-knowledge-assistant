@@ -21,7 +21,9 @@ from pathlib import Path
 from rag import db, kb
 from rag.config import Settings
 from rag.embed import Embedder, make_embedder
+from rag.glossary import mine_acronyms
 from rag.ingest.pipeline import ingest_document
+from rag.rerank import Reranker, make_reranker
 from rag.retrieve import Mode, search_version
 
 KS = (1, 3, 5)
@@ -32,6 +34,7 @@ class Question:
     id: str
     question: str
     expected: tuple[str, ...]
+    type: str = ""
 
 
 def _norm(text: str) -> str:
@@ -43,7 +46,7 @@ def load_golden(path: Path) -> list[Question]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             d = json.loads(line)
-            out.append(Question(d["id"], d["question"], tuple(d["expected"])))
+            out.append(Question(d["id"], d["question"], tuple(d["expected"]), d.get("type", "")))
     return out
 
 
@@ -66,22 +69,73 @@ def metrics(ranks: list[int | None], ks: tuple[int, ...] = KS) -> dict[str, floa
     return out
 
 
+@dataclass(frozen=True)
+class Variant:
+    """One pipeline configuration to measure: which search, and which add-ons are switched on."""
+
+    name: str
+    mode: Mode
+    expand: bool = False
+    rerank: bool = False
+
+
+ABLATION = (
+    Variant("vector only", "vector"),
+    Variant("keyword only", "keyword"),
+    Variant("hybrid", "hybrid"),
+    Variant("hybrid + glossary", "hybrid", expand=True),
+    Variant("hybrid + rerank", "hybrid", rerank=True),
+    Variant("hybrid + glossary + rerank", "hybrid", expand=True, rerank=True),
+)
+
+
+def index_glossary(conn: sqlite3.Connection, version_id: int) -> dict[str, str]:
+    texts = [
+        r["text"]
+        for r in conn.execute("SELECT text FROM chunks WHERE version_id = ?", (version_id,))
+    ]
+    return mine_acronyms(texts)
+
+
 def evaluate(
     conn: sqlite3.Connection,
     version_id: int,
     embedder: Embedder,
     golden: list[Question],
-    modes: tuple[Mode, ...] = ("vector", "keyword", "hybrid"),
+    variants: tuple[Variant, ...] = ABLATION,
     ks: tuple[int, ...] = KS,
+    reranker: Reranker | None = None,
+    glossary: dict[str, str] | None = None,
 ) -> dict[str, dict]:
-    """Per mode: aggregate metrics plus the rank of the first correct chunk for each question."""
+    """Per variant: aggregate metrics, metrics by question type, and each question's first-hit rank.
+
+    A variant that needs a reranker is skipped when none is supplied.
+    """
     result: dict[str, dict] = {}
-    for mode in modes:
+    for v in variants:
+        if v.rerank and reranker is None:
+            continue
         ranks: dict[str, int | None] = {}
         for q in golden:
-            res = search_version(conn, version_id, embedder, q.question, mode=mode, top_k=max(ks))
+            res = search_version(
+                conn,
+                version_id,
+                embedder,
+                q.question,
+                mode=v.mode,
+                top_k=max(ks),
+                reranker=reranker if v.rerank else None,
+                glossary=glossary if v.expand else None,
+            )
             ranks[q.id] = first_correct_rank([h.text for h in res.hits], q.expected)
-        result[mode] = {"metrics": metrics(list(ranks.values()), ks), "ranks": ranks}
+        by_type: dict[str, dict[str, float]] = {}
+        for t in sorted({q.type for q in golden if q.type}):
+            by_type[t] = metrics([ranks[q.id] for q in golden if q.type == t], ks)
+        result[v.name] = {
+            "metrics": metrics(list(ranks.values()), ks),
+            "by_type": by_type,
+            "ranks": ranks,
+        }
     return result
 
 
@@ -101,7 +155,7 @@ def build_index(
 
 
 def markdown_table(result: dict[str, dict], ks: tuple[int, ...] = KS) -> str:
-    head = "| Mode | " + " | ".join(f"Recall@{k}" for k in ks) + " | MRR |"
+    head = "| Variant | " + " | ".join(f"Recall@{k}" for k in ks) + " | MRR |"
     lines = [head, "|---|" + "---:|" * (len(ks) + 1)]
     for mode, r in result.items():
         m = r["metrics"]
@@ -110,12 +164,26 @@ def markdown_table(result: dict[str, dict], ks: tuple[int, ...] = KS) -> str:
     return "\n".join(lines)
 
 
+def markdown_by_type(result: dict[str, dict], k: int = 3) -> str:
+    """Recall@k for each variant, split by question type: shows where each technique helps."""
+    types = sorted({t for r in result.values() for t in r["by_type"]})
+    if not types:
+        return ""
+    lines = ["| Variant | " + " | ".join(types) + " |", "|---|" + "---:|" * len(types)]
+    for name, r in result.items():
+        cells = " | ".join(f"{r['by_type'][t][f'recall@{k}']:.2f}" for t in types)
+        lines.append(f"| {name} | {cells} |")
+    return f"Recall@{k} by question type\n\n" + "\n".join(lines)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--corpus", type=Path, required=True)
     ap.add_argument("--golden", type=Path, required=True)
     ap.add_argument("--embedder", choices=["fastembed", "fake"], default="fastembed")
     ap.add_argument("--model", default="BAAI/bge-small-en-v1.5")
+    ap.add_argument("--reranker", choices=["fastembed", "fake", "none"], default="fastembed")
+    ap.add_argument("--rerank-model", default="Xenova/ms-marco-MiniLM-L-12-v2")
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -123,12 +191,21 @@ def main() -> None:
         embedder = make_embedder(args.embedder, args.model, settings.models_dir)
         conn, version_id = build_index(args.corpus, embedder, settings)
         golden = load_golden(args.golden)
-        result = evaluate(conn, version_id, embedder, golden)
-        print(f"{len(golden)} questions, embedder: {embedder.model_id}\n")
+        reranker = make_reranker(args.reranker, args.rerank_model, settings.models_dir)
+        glossary = index_glossary(conn, version_id)
+        result = evaluate(conn, version_id, embedder, golden, reranker=reranker, glossary=glossary)
+        rerank_name = getattr(reranker, "model_id", "none")
+        print(
+            f"{len(golden)} questions | embedder: {embedder.model_id} | "
+            f"reranker: {rerank_name} | glossary entries: {len(glossary)}\n"
+        )
         print(markdown_table(result))
-        for mode, r in result.items():
+        by_type = markdown_by_type(result)
+        if by_type:
+            print("\n" + by_type)
+        for name, r in result.items():
             missed = [qid for qid, rank in r["ranks"].items() if rank is None or rank > 5]
-            print(f"\n{mode}: not in top 5: {', '.join(missed) if missed else 'none'}")
+            print(f"\n{name}: not in top 5: {', '.join(missed) if missed else 'none'}")
         conn.close()
 
 

@@ -146,3 +146,75 @@ def test_search_endpoint_validates_input(client):
     assert client.post(url, json={"query": "x", "top_k": 0}).status_code == 422
     assert client.post(url, json={"query": "x", "top_k": 31}).status_code == 422
     assert client.post("/api/knowledge-bases/999/search", json={"query": "x"}).status_code == 404
+
+
+def test_glossary_is_mined_on_upload_and_can_be_edited(client):
+    kb_id = make_kb(client)
+    doc = b"# Rules\n\n## Appeals\n\nThe Harbour Review Board (HRB) decides appeals within ninety days of receipt.\n"
+    assert upload(client, kb_id, "r.md", doc).json()["status"] == "INDEXED"
+    g = client.get(f"/api/knowledge-bases/{kb_id}/glossary").json()
+    assert g == {"auto": {"HRB": "Harbour Review Board"}, "manual": {}}
+
+    put = client.put(
+        f"/api/knowledge-bases/{kb_id}/glossary", json={"entries": {"XYZ": "Something Extra"}}
+    )
+    assert put.status_code == 200 and put.json()["manual"] == {"XYZ": "Something Extra"}
+    assert (
+        client.put(
+            f"/api/knowledge-bases/{kb_id}/glossary", json={"entries": {"bad key": "x"}}
+        ).status_code
+        == 409
+    )
+    assert client.post(f"/api/knowledge-bases/{kb_id}/glossary/refresh").json()["auto"] == {
+        "HRB": "Harbour Review Board"
+    }
+    assert client.get("/api/knowledge-bases/999/glossary").status_code == 404
+
+
+def test_search_applies_glossary_and_reranker_and_reports_them(tmp_path, embedder):
+    from rag.rerank import FakeReranker
+
+    settings = Settings(data_dir=tmp_path / "d", embedder="fake", _env_file=None)
+    client = TestClient(create_app(settings, embedder, reranker=FakeReranker()))
+    kb_id = make_kb(client)
+    doc = (
+        b"# Rules\n\n## Scope\n\nThese rules cover every vessel visiting the Northern Coast Authority harbours.\n\n"
+        b"## Register\n\nThe Northern Coast Authority (NCA) keeps a public register of operators.\n"
+    )
+    upload(client, kb_id, "r.md", doc)
+    r = client.post(
+        f"/api/knowledge-bases/{kb_id}/search", json={"query": "which vessels do NCA rules cover"}
+    ).json()
+    assert r["trace"]["expansions"] == [{"matched": "NCA", "added": "Northern Coast Authority"}]
+    assert r["trace"]["reranked"] is True and r["trace"]["rerank_model"] == "fake-overlap"
+    assert r["hits"][0]["rerank_score"] is not None and r["hits"][0]["pre_rerank_rank"] is not None
+    assert r["trace"]["condense"] == {"used": False, "reason": "no history"}
+
+    off = client.post(
+        f"/api/knowledge-bases/{kb_id}/search",
+        json={"query": "which vessels do NCA rules cover", "rerank": False, "expand": False},
+    ).json()
+    assert off["trace"]["reranked"] is False and off["trace"]["expansions"] == []
+
+
+def test_search_rewrites_follow_ups_when_a_model_is_configured(tmp_path, embedder):
+    from rag.llm import FakeLLM
+
+    llm = FakeLLM(["What is the penalty for late filing?"])
+    settings = Settings(data_dir=tmp_path / "d", embedder="fake", reranker="none", _env_file=None)
+    client = TestClient(create_app(settings, embedder, llm=llm))
+    kb_id = make_kb(client)
+    upload(client, kb_id, "carbon.md", CARBON)
+    body = {
+        "query": "and what is the penalty?",
+        "history": [
+            {"role": "user", "content": "Tell me about filing."},
+            {"role": "assistant", "content": "Reports are due yearly."},
+        ],
+    }
+    r = client.post(f"/api/knowledge-bases/{kb_id}/search", json=body).json()
+    assert r["trace"]["condense"]["used"] is True
+    assert r["trace"]["query"] == "What is the penalty for late filing?"
+    assert len(llm.calls) == 1
+    too_long = {"query": "x", "history": [{"role": "user", "content": "y"}] * 21}
+    assert client.post(f"/api/knowledge-bases/{kb_id}/search", json=too_long).status_code == 422

@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,16 @@ class Settings(BaseSettings):
     # Embeddings
     embedder: Literal["fastembed", "fake"] = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Reranking: a cross-encoder re-scores the best first-stage candidates.
+    reranker: Literal["fastembed", "fake", "none"] = "fastembed"
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-12-v2"
+    rerank_depth: int = Field(default=20, ge=1, le=100)
+
+    # Language model (any OpenAI-compatible API). Empty means "not configured".
+    llm_base_url: str = ""
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = ""
 
     # Chunking (token counts are estimated at ~4 characters per token)
     chunk_target_tokens: int = Field(default=350, ge=50)

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 from rag.config import Settings
@@ -23,3 +26,9 @@ def conn(settings):
     c = open_db(settings.db_path)
     yield c
     c.close()
+
+
+@pytest.fixture(scope="session")
+def model_cache() -> Path:
+    """Where slow tests keep downloaded models. CI caches this folder between runs."""
+    return Path(os.environ.get("RAG_TEST_MODEL_CACHE", Path.home() / ".cache" / "rag-test-models"))

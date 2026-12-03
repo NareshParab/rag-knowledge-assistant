@@ -16,7 +16,10 @@ from rag.db import connect, migrate
 from rag.embed import Embedder, make_embedder
 from rag.errors import ConflictError, NotFoundError
 from rag.ingest.pipeline import ingest_document
+from rag.llm import ChatLLM, OpenAICompatibleLLM
+from rag.rerank import Reranker, make_reranker
 from rag.retrieve import search_kb
+from rag.rewrite import Turn, condense_question
 
 
 class KbCreate(BaseModel):
@@ -24,13 +27,30 @@ class KbCreate(BaseModel):
     description: str = Field(default="", max_length=1000)
 
 
+class HistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
     top_k: int = Field(default=8, ge=1, le=30)
     mode: Literal["hybrid", "keyword", "vector"] = "hybrid"
+    rerank: bool = True
+    expand: bool = True
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=20)
 
 
-def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
+class GlossaryBody(BaseModel):
+    entries: dict[str, str] = Field(max_length=500)
+
+
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
+    llm: ChatLLM | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(
         title="RAG Knowledge Assistant",
@@ -40,6 +60,13 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     )
     app.state.settings = settings
     app.state.embedder = embedder
+    app.state.reranker = reranker
+    app.state.reranker_loaded = reranker is not None
+    app.state.llm = llm
+    if llm is None and settings.llm_base_url and settings.llm_model:
+        app.state.llm = OpenAICompatibleLLM(
+            settings.llm_base_url, settings.llm_api_key.get_secret_value(), settings.llm_model
+        )
     app.state.embedder_lock = threading.Lock()
 
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -62,8 +89,18 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
                 )
             return app.state.embedder
 
+    def get_reranker() -> Reranker | None:
+        with app.state.embedder_lock:
+            if not app.state.reranker_loaded:
+                app.state.reranker = make_reranker(
+                    settings.reranker, settings.rerank_model, settings.models_dir
+                )
+                app.state.reranker_loaded = True
+            return app.state.reranker
+
     Conn = Annotated[sqlite3.Connection, Depends(get_conn)]
     Emb = Annotated[Embedder, Depends(get_embedder)]
+    Rer = Annotated[Reranker | None, Depends(get_reranker)]
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -133,12 +170,45 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
             return JSONResponse({"detail": "The file is too large."}, status_code=413)  # type: ignore[return-value]
         version_id = kb.target_version(conn, kb_id)
         result = ingest_document(conn, version_id, file.filename, data, emb, settings)
+        if result.status == "INDEXED" and version_id == kb.active_version(conn, kb_id)["id"]:
+            kb.refresh_auto_glossary(conn, kb_id)
         return {"version_id": version_id, **result.__dict__}
 
     @app.post("/api/knowledge-bases/{kb_id}/search")
-    def search(kb_id: int, body: SearchRequest, conn: Conn, emb: Emb) -> dict:
-        result = search_kb(conn, kb_id, emb, body.query, mode=body.mode, top_k=body.top_k)
+    def search(kb_id: int, body: SearchRequest, conn: Conn, emb: Emb, rer: Rer) -> dict:
+        query, condense = condense_question(
+            app.state.llm, [Turn(t.role, t.content) for t in body.history], body.query
+        )
+        result = search_kb(
+            conn,
+            kb_id,
+            emb,
+            query,
+            mode=body.mode,
+            top_k=body.top_k,
+            expand=body.expand,
+            reranker=rer if body.rerank else None,
+            rerank_depth=settings.rerank_depth,
+        )
+        result.trace["condense"] = condense
         return {"hits": [h.to_dict() for h in result.hits], "trace": result.trace}
+
+    @app.get("/api/knowledge-bases/{kb_id}/glossary")
+    def get_glossary(kb_id: int, conn: Conn) -> dict:
+        kb.get_kb(conn, kb_id)
+        return kb.get_glossary_parts(conn, kb_id)
+
+    @app.put("/api/knowledge-bases/{kb_id}/glossary")
+    def put_glossary(kb_id: int, body: GlossaryBody, conn: Conn) -> dict:
+        kb.get_kb(conn, kb_id)
+        kb.set_manual_glossary(conn, kb_id, body.entries)
+        return kb.get_glossary_parts(conn, kb_id)
+
+    @app.post("/api/knowledge-bases/{kb_id}/glossary/refresh")
+    def refresh_glossary(kb_id: int, conn: Conn) -> dict:
+        kb.get_kb(conn, kb_id)
+        kb.refresh_auto_glossary(conn, kb_id)
+        return kb.get_glossary_parts(conn, kb_id)
 
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:

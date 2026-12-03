@@ -7,6 +7,7 @@ searched. Deleting is a hard delete: files, chunks, keyword entries and vectors 
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 from rag import db
 from rag.embed import Embedder
 from rag.errors import ConflictError, NotFoundError
+from rag.glossary import mine_acronyms, validate_entries
 
 
 def _row(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> sqlite3.Row:
@@ -120,6 +122,7 @@ def activate_version(conn: sqlite3.Connection, version_id: int) -> None:
             "UPDATE knowledge_bases SET active_version_id = ? WHERE id = ?",
             (version_id, v["kb_id"]),
         )
+    refresh_auto_glossary(conn, v["kb_id"])  # the glossary follows the data
 
 
 def _remove_version(conn: sqlite3.Connection, version_id: int, files_dir: Path) -> None:
@@ -193,3 +196,51 @@ def active_version(conn: sqlite3.Connection, kb_id: int) -> sqlite3.Row:
         "WHERE k.id = ?",
         (kb_id,),
     )
+
+
+def _settings(conn: sqlite3.Connection, kb_id: int) -> dict:
+    row = _row(conn, "SELECT settings_json FROM knowledge_bases WHERE id = ?", (kb_id,))
+    return json.loads(row["settings_json"] or "{}")
+
+
+def _save_settings(conn: sqlite3.Connection, kb_id: int, settings: dict) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE knowledge_bases SET settings_json = ? WHERE id = ?",
+            (json.dumps(settings), kb_id),
+        )
+
+
+def get_glossary(conn: sqlite3.Connection, kb_id: int) -> dict[str, str]:
+    """Mined abbreviations, with manual entries on top (manual wins)."""
+    s = _settings(conn, kb_id)
+    return {**s.get("glossary_auto", {}), **s.get("glossary_manual", {})}
+
+
+def get_glossary_parts(conn: sqlite3.Connection, kb_id: int) -> dict[str, dict[str, str]]:
+    s = _settings(conn, kb_id)
+    return {"auto": s.get("glossary_auto", {}), "manual": s.get("glossary_manual", {})}
+
+
+def set_manual_glossary(conn: sqlite3.Connection, kb_id: int, entries: dict[str, str]) -> None:
+    try:
+        clean = validate_entries(entries)
+    except ValueError as exc:
+        raise ConflictError(str(exc)) from exc
+    s = _settings(conn, kb_id)
+    s["glossary_manual"] = clean
+    _save_settings(conn, kb_id, s)
+
+
+def refresh_auto_glossary(conn: sqlite3.Connection, kb_id: int) -> dict[str, str]:
+    """Re-mine abbreviations from the active version's text, so the glossary follows the data."""
+    version = active_version(conn, kb_id)
+    texts = [
+        r["text"]
+        for r in conn.execute("SELECT text FROM chunks WHERE version_id = ?", (version["id"],))
+    ]
+    mined = mine_acronyms(texts)
+    s = _settings(conn, kb_id)
+    s["glossary_auto"] = mined
+    _save_settings(conn, kb_id, s)
+    return mined

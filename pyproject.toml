@@ -42,7 +42,7 @@ src = ["src", "tests"]
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "E501"]
 # Long SQL strings read better unwrapped.
 "src/rag/kb.py" = ["E501"]
 "src/rag/db.py" = ["E501"]
