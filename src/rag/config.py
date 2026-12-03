@@ -34,6 +34,26 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = ""
 
+    # Answering
+    answer_top_k: int = Field(default=8, ge=1, le=30)
+    answer_max_evidence: int = Field(default=6, ge=1, le=12)
+    answer_evidence_tokens: int = Field(default=2500, ge=200)  # budget for the evidence block
+    answer_max_tokens: int = Field(default=900, ge=100, le=4000)
+    require_quote: bool = True
+    # Evidence gate thresholds (see rag.gate). These defaults come from `python -m
+    # rag.evaluation.gate` on the bundled synthetic set with bge-small-en-v1.5 and
+    # ms-marco-MiniLM-L-12-v2: they keep ~97% of answerable questions and stop ~55% of off-topic
+    # ones. Scores depend on the models and the documents, so recalibrate when either changes.
+    gate_rerank_threshold: float = -5.0
+    gate_vector_threshold: float = 0.62
+    cache_ttl_days: int = Field(default=7, ge=0)
+    ask_per_minute: int = Field(default=20, ge=0)  # per client address; 0 = unlimited
+    llm_tokens_per_minute: int = Field(default=0, ge=0)  # provider cap for this process; 0 = off
+    llm_reasoning_effort: Literal["", "low", "medium", "high"] = ""
+    llm_fallback_base_url: str = ""
+    llm_fallback_api_key: SecretStr = SecretStr("")
+    llm_fallback_model: str = ""
+
     # Chunking (token counts are estimated at ~4 characters per token)
     chunk_target_tokens: int = Field(default=350, ge=50)
     chunk_max_tokens: int = Field(default=450, ge=80)

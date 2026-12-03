@@ -4,8 +4,10 @@ A free-tier, citation-first web application that answers **only** from the docum
 shows exactly which passages support each statement, and says "not found" when the documents do not
 contain the answer. Replace the documents and it answers from the new ones, with no model training.
 
-**Status:** under construction. Days 1 to 3 of an 8-day build are done: ingestion, versioned
-knowledge bases, hybrid search, reranking, abbreviation handling and an evaluation tool.
+**Status:** under construction. Days 1 to 4 of an 8-day build are done: ingestion, versioned
+knowledge bases, hybrid search, reranking, abbreviations, and grounded, verified answers. The
+answer pipeline is tested end to end with scripted models; it has **not yet been run against a real
+language model** (that needs an API key, see "Real-model evaluation").
 
 ## What works today
 
@@ -33,7 +35,60 @@ knowledge bases, hybrid search, reranking, abbreviation handling and an evaluati
   `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden.jsonl`
 - **A small API** for knowledge bases, versions, documents and search (`/api/docs` when running).
 
-Reranking, answering, citations and the web interface come next; see the plan below.
+The web interface, security hardening and real-model results come next; see the plan below.
+
+### Answering (Day 4)
+
+`POST /api/knowledge-bases/{id}/ask` (and `.../ask/stream` for progress events) runs:
+
+```
+question -> guard -> rewrite follow-ups -> search -> evidence gate -> LLM (cited JSON) -> verifier -> answer
+```
+
+- **Guard.** Instructions aimed at the assistant ("ignore your rules", "show your prompt") are
+  blocked; calculation and forecast requests are out of scope. Neither reaches the model.
+- **Evidence gate.** If the best passage is clearly irrelevant, the answer is "not found" and the
+  model is never called. The threshold is calibrated from data (see below), not guessed.
+- **Grounded generation.** The model sees only the labelled evidence (inside a random boundary, with
+  markup escaped) and must return JSON: claims, evidence labels and a verbatim quote each.
+- **Verifier (no model involved).** A claim is kept only if its quote appears word for word in a
+  cited passage, every number in it appears in that passage, and it shares enough wording with it.
+  Everything else is removed and counted. Invented quotes and wrong numbers cannot reach the user.
+- **Status** comes from one pure function: `ANSWERED`, `PARTIALLY_SUPPORTED`, `NOT_FOUND`,
+  `OUT_OF_SCOPE`, `BLOCKED` or `SYSTEM_ERROR`.
+- **Free-tier friendly.** Token pacing under the provider's per-minute cap, bounded waits on 429,
+  an optional fallback model, an answer cache keyed by knowledge-base version (so swapping the
+  documents can never serve old answers), and a per-client rate limit.
+- Answers are verified *before* they are shown, so the model's tokens are not streamed as it writes;
+  progress stages are streamed instead.
+
+**Calibrating the gate.** `uv run python -m rag.evaluation.gate ...` sweeps the threshold over
+answerable and unanswerable questions. On the synthetic set, protecting at least 95% of answerable
+questions lets the gate stop about 55% of off-topic or absent questions; the rest must be refused by
+the model and verifier, because "on topic but not answered" questions look like real ones to
+retrieval. Optimising overall balance instead would have wrongly refused 23% of answerable questions,
+so the policy protects answerable questions first. Thresholds depend on the models and documents:
+recalibrate when either changes.
+
+**What has and has not been measured.** With a scripted "perfect, honest" model on 57 synthetic
+questions and the real search models, 96% of statuses are right, every off-topic, unanswerable,
+out-of-scope and trick question is refused, and 7% of answerable questions are wrongly refused
+(the two awkwardly worded ones search also struggles with). That checks search, the gate, the
+verifier and the status logic. It says **nothing yet about how a real language model behaves**.
+
+### Real-model evaluation
+
+Set `RAG_LLM_BASE_URL`, `RAG_LLM_MODEL` and `RAG_LLM_API_KEY` (any OpenAI-compatible API, e.g. Groq's
+free tier), then:
+
+```bash
+uv run python -m rag.evaluation.answers --corpus eval/sample_corpus --cases eval/sample_answers.jsonl --pause 3
+uv run pytest -m llm      # a small real-model smoke test
+```
+
+Or run the **Answer evaluation (real model)** workflow from the Actions tab after adding a
+`RAG_LLM_API_KEY` repository secret, so the key never leaves GitHub.
+
 
 ### Measured so far (synthetic smoke sets: read the caveats)
 
@@ -89,7 +144,7 @@ uv run ruff check . && uv run ruff format --check .
 | 1 | Ingestion, chunking, data model, versioning, CI (done) |
 | 2 | Hybrid retrieval and fusion, evaluation tool (done; real baseline needs real documents) |
 | 3 | Reranker, abbreviation glossary, question rewriting (done) |
-| 4 | Grounded generation, quote verification, abstention, streaming |
+| 4 | Grounded answers, verifier, abstention gate, pacing, cache, progress streaming (done; real-model numbers pending a key) |
 | 5 | Evaluation-driven tuning, security hardening |
 | 6-7 | Web interface: chat, citations, pipeline inspector, evaluation dashboard |
 | 8 | Documentation, results, demo |

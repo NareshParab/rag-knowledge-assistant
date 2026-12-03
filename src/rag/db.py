@@ -11,7 +11,7 @@ from pathlib import Path
 
 import sqlite_vec
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(document_id, ordinal);
 CREATE INDEX IF NOT EXISTS idx_chunks_version ON chunks(version_id);
+
+-- Verified answers, keyed by a hash of (question, knowledge-base version, model, settings). The
+-- question text itself is never stored. A new version means new keys, so old answers cannot leak.
+CREATE TABLE IF NOT EXISTS answer_cache (
+  key TEXT PRIMARY KEY,
+  version_id INTEGER NOT NULL,
+  answer_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_cache_version ON answer_cache(version_id);
 
 -- Keyword index. rowid = chunks.id. Porter stemming so "reports" matches "reporting".
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(

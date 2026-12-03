@@ -6,17 +6,20 @@ import threading
 from collections.abc import Iterator
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rag import kb
+from rag.answer import answer_events
 from rag.config import Settings, get_settings
 from rag.db import connect, migrate
 from rag.embed import Embedder, make_embedder
 from rag.errors import ConflictError, NotFoundError
 from rag.ingest.pipeline import ingest_document
-from rag.llm import ChatLLM, OpenAICompatibleLLM
+from rag.llm import ChatLLM, FallbackLLM, OpenAICompatibleLLM
+from rag.pacer import TokenPacer
+from rag.ratelimit import SlidingWindowLimiter
 from rag.rerank import Reranker, make_reranker
 from rag.retrieve import search_kb
 from rag.rewrite import Turn, condense_question
@@ -45,6 +48,41 @@ class GlossaryBody(BaseModel):
     entries: dict[str, str] = Field(max_length=500)
 
 
+def build_llm(settings: Settings) -> ChatLLM | None:
+    """The configured model (with a pacer and optional fallback), or None if not configured."""
+    if not (settings.llm_base_url and settings.llm_model):
+        return None
+    pacer = TokenPacer(settings.llm_tokens_per_minute) if settings.llm_tokens_per_minute else None
+    extra = (
+        {"reasoning_effort": settings.llm_reasoning_effort} if settings.llm_reasoning_effort else {}
+    )
+    primary = OpenAICompatibleLLM(
+        settings.llm_base_url,
+        settings.llm_api_key.get_secret_value(),
+        settings.llm_model,
+        pacer=pacer,
+        extra_payload=extra,
+    )
+    if settings.llm_fallback_base_url and settings.llm_fallback_model:
+        secondary = OpenAICompatibleLLM(
+            settings.llm_fallback_base_url,
+            settings.llm_fallback_api_key.get_secret_value(),
+            settings.llm_fallback_model,
+        )
+        return FallbackLLM(primary, secondary)
+    return primary
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=20)
+
+
+class GateBody(BaseModel):
+    rerank: float | None = None
+    vector: float | None = None
+
+
 def create_app(
     settings: Settings | None = None,
     embedder: Embedder | None = None,
@@ -63,10 +101,9 @@ def create_app(
     app.state.reranker = reranker
     app.state.reranker_loaded = reranker is not None
     app.state.llm = llm
-    if llm is None and settings.llm_base_url and settings.llm_model:
-        app.state.llm = OpenAICompatibleLLM(
-            settings.llm_base_url, settings.llm_api_key.get_secret_value(), settings.llm_model
-        )
+    if llm is None:
+        app.state.llm = build_llm(settings)
+    limiter = SlidingWindowLimiter(settings.ask_per_minute)
     app.state.embedder_lock = threading.Lock()
 
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -209,6 +246,91 @@ def create_app(
         kb.get_kb(conn, kb_id)
         kb.refresh_auto_glossary(conn, kb_id)
         return kb.get_glossary_parts(conn, kb_id)
+
+    def _limit(request: Request) -> None:
+        ok, retry = limiter.check(request.client.host if request.client else "unknown")
+        if not ok:
+            raise HTTPException(
+                429, "Too many questions. Please wait a moment.", {"Retry-After": str(retry)}
+            )
+
+    @app.post("/api/knowledge-bases/{kb_id}/ask")
+    def ask(
+        kb_id: int,
+        body: AskRequest,
+        request: Request,
+        conn: Conn,
+        emb: Emb,
+        rer: Rer,
+    ) -> dict:
+        _limit(request)
+        events = answer_events(
+            conn, kb_id, emb, rer, app.state.llm, body.question, settings,
+            [Turn(t.role, t.content) for t in body.history],
+        )  # fmt: skip
+        final = None
+        for kind, payload in events:
+            if kind == "answer":
+                final = payload
+        return final.to_dict()  # type: ignore[union-attr]
+
+    @app.post("/api/knowledge-bases/{kb_id}/ask/stream")
+    def ask_stream(
+        kb_id: int, body: AskRequest, request: Request, emb: Emb, rer: Rer
+    ) -> StreamingResponse:
+        """Server-sent events: progress stages while it works, then the verified answer.
+
+        Answers are verified against the sources before they are shown, so tokens are not
+        streamed as the model writes them; the stages keep the interface responsive instead.
+        """
+        _limit(request)
+        # Fail on an unknown knowledge base with a normal 404, before streaming starts.
+        probe = connect(settings.db_path)
+        try:
+            kb.get_kb(probe, kb_id)
+        finally:
+            probe.close()
+
+        def sse(event: str, data: object) -> str:
+            return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+        def generate() -> Iterator[str]:
+            conn = connect(settings.db_path)  # own connection: this runs after the request ends
+            try:
+                events = answer_events(
+                    conn, kb_id, emb, rer, app.state.llm, body.question, settings,
+                    [Turn(t.role, t.content) for t in body.history],
+                )  # fmt: skip
+                for kind, payload in events:
+                    yield sse(kind, payload.to_dict() if kind == "answer" else payload)  # type: ignore[union-attr]
+                yield sse("done", {})
+            except Exception:
+                yield sse("error", {"detail": "The answer could not be produced."})
+            finally:
+                conn.close()
+
+        return StreamingResponse(
+            generate(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/knowledge-bases/{kb_id}/gate")
+    def get_gate(kb_id: int, conn: Conn) -> dict:
+        kb.get_kb(conn, kb_id)
+        return {
+            "calibrated": kb.get_gate_thresholds(conn, kb_id),
+            "defaults": {
+                "rerank": settings.gate_rerank_threshold,
+                "vector": settings.gate_vector_threshold,
+            },
+        }
+
+    @app.put("/api/knowledge-bases/{kb_id}/gate")
+    def put_gate(kb_id: int, body: GateBody, conn: Conn) -> dict:
+        kb.get_kb(conn, kb_id)
+        kb.set_gate_thresholds(conn, kb_id, body.model_dump(exclude_none=True))
+        return {"calibrated": kb.get_gate_thresholds(conn, kb_id)}
 
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:

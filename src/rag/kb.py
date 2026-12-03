@@ -127,6 +127,7 @@ def activate_version(conn: sqlite3.Connection, version_id: int) -> None:
 
 def _remove_version(conn: sqlite3.Connection, version_id: int, files_dir: Path) -> None:
     conn.execute("DELETE FROM chunks_fts WHERE version_id = ?", (version_id,))
+    conn.execute("DELETE FROM answer_cache WHERE version_id = ?", (version_id,))
     db.drop_vec_table(conn, version_id)
     conn.execute(
         "DELETE FROM kb_versions WHERE id = ?", (version_id,)
@@ -244,3 +245,15 @@ def refresh_auto_glossary(conn: sqlite3.Connection, kb_id: int) -> dict[str, str
     s["glossary_auto"] = mined
     _save_settings(conn, kb_id, s)
     return mined
+
+
+def get_gate_thresholds(conn: sqlite3.Connection, kb_id: int) -> dict[str, float]:
+    """Per-knowledge-base evidence-gate thresholds, if calibrated: {"rerank": x, "vector": y}."""
+    return dict(_settings(conn, kb_id).get("gate", {}))
+
+
+def set_gate_thresholds(conn: sqlite3.Connection, kb_id: int, thresholds: dict[str, float]) -> None:
+    clean = {k: float(v) for k, v in thresholds.items() if k in ("rerank", "vector")}
+    s = _settings(conn, kb_id)
+    s["gate"] = {**s.get("gate", {}), **clean}
+    _save_settings(conn, kb_id, s)
