@@ -12,6 +12,12 @@ on:
       model:
         description: Model name
         default: openai/gpt-oss-20b
+      corpus:
+        description: Folder of documents to index
+        default: eval/corpus
+      cases:
+        description: Questions file (JSON lines)
+        default: eval/my_answers.jsonl
 
 permissions:
   contents: read
@@ -36,9 +42,11 @@ jobs:
           RAG_LLM_MODEL: ${{ inputs.model }}
           RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
+          CORPUS: ${{ inputs.corpus }}
+          CASES: ${{ inputs.cases }}
         run: |
           uv run python -m rag.evaluation.answers \
-            --corpus eval/sample_corpus --cases eval/sample_answers.jsonl \
+            --corpus "$CORPUS" --cases "$CASES" \
             --pause 3 --json results.json | tee summary.md
           { echo '## Answer evaluation'; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
