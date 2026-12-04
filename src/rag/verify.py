@@ -32,6 +32,10 @@ _NUMBER_WORDS = {
 }  # fmt: skip
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 _LABEL_NUMBER = re.compile(r"\b[A-Z](\d{1,2})\b")  # "P4", "S2", "Q3": a label that holds a number
+_LABELLED = re.compile(
+    r"\b(scope|principle|category|categories|section|part|annex|schedule|article|step|phase|tier"
+    r"|level|class|type|group|chapter|clause|table|figure|iso|gri)\s+(\d{1,3})\b"
+)
 _WORD = re.compile(r"[a-z0-9]+")
 _QUOTE_SPLIT = re.compile(r"…|\.\.\.")
 
@@ -42,7 +46,7 @@ def normalize(text: str) -> str:
         text.replace("\u2018", "'").replace("\u2019", "'")
         .replace("\u201c", '"').replace("\u201d", '"')
         .replace("\u2013", "-").replace("\u2014", "-").replace("\u00ad", "")
-        .replace("\u00a0", " ")
+        .replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ").replace("\u2011", "-")
     )  # fmt: skip
     return re.sub(r"\s+", " ", t).strip().casefold()
 
@@ -105,8 +109,10 @@ def verify_claims(
     require_quote: bool = True,
     min_overlap: float = 0.6,
     min_overlap_quoted: float = 0.35,
+    question: str = "",
 ) -> Verification:
     result = Verification()
+    asked = {m.groups() for m in _LABELLED.finditer(normalize(question))}
     for claim in claims:
         text = " ".join(claim.text.split())
         if not text:
@@ -131,7 +137,12 @@ def verify_claims(
             _drop(result, "quote_missing", claim)
             continue
 
-        claim_numbers = {n for n in _NUMBER.findall(text)}
+        # "Scope 3" in the question and in the claim is a name the user supplied, not a new fact
+        own = [m for m in _LABELLED.finditer(normalize(text)) if m.groups() in asked]
+        stripped = normalize(text)
+        for m in reversed(own):
+            stripped = stripped[: m.start(2)] + stripped[m.end(2) :]
+        claim_numbers = {n for n in _NUMBER.findall(stripped)}
         if claim_numbers:
             supported = numbers_in(" ".join(cited))
             if any(n.replace(",", "").rstrip(".") not in supported for n in claim_numbers):

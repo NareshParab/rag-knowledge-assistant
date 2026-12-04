@@ -254,3 +254,27 @@ def test_removed_claims_are_kept_for_debugging_but_apart_from_the_reasons():
         [RawClaim("A made up fact.", ["E1"], "not in the text at all")], {"E1": "x"}
     )
     assert out.removed == ["quote_not_found"] and out.removed_debug[0][1] == "A made up fact."
+
+
+def test_a_labelled_number_from_the_question_is_not_a_new_fact():
+    evidence = {"E1": "Downstream (9 to 15): downstream transport; use of sold products"}
+    claim = RawClaim(
+        "The downstream Scope\N{NARROW NO-BREAK SPACE}3 categories (9 to 15) are downstream transport.",
+        ["E1"],
+        "Downstream (9 to 15): downstream transport",
+    )
+    q = "What are the downstream Scope 3 categories (9 to 15)?"
+    assert verify_claims([claim], evidence, question=q).kept
+    assert verify_claims([claim], evidence).removed == ["number_not_supported"]
+    wrong = RawClaim("Scope 3 has 99 categories.", ["E1"], "Downstream (9 to 15)")
+    assert verify_claims([wrong], evidence, question=q).removed == ["number_not_supported"]
+
+
+def test_compute_and_how_many_will_my_are_calculation_requests():
+    for q in (
+        "Compute how many carbon credits my plant will earn next year.",
+        "How many credits will our plant get in 2030?",
+    ):
+        assert classify_question(q).route is Route.OUT_OF_SCOPE
+    assert classify_question("How are carbon credits calculated?").route is Route.ANSWER
+    assert classify_question("How many categories does Scope 3 have?").route is Route.ANSWER

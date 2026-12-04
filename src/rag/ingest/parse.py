@@ -250,13 +250,23 @@ def _parse_docx(data: bytes, filename: str) -> ParsedDocument:
         elif tag == "tbl":
             table = Table(child, doc)
             rows = []
+            header: list[str] = []
             for row in table.rows:
                 cells = []
                 for c in row.cells:
                     t = _clean(c.text)
                     if t and (not cells or cells[-1] != t):  # merged cells repeat their text
                         cells.append(t)
-                if cells:
+                if not cells:
+                    continue
+                if not rows and len(cells) >= 2 and all(len(h) <= 40 for h in cells):
+                    header = cells
+                    rows.append(" | ".join(cells))
+                elif header and len(cells) == len(header):
+                    # name each cell by its column: a row "1 | Direct emissions" becomes
+                    # "Scope: 1 | What: Direct emissions", which matches "what does Scope 1 cover"
+                    rows.append(" | ".join(f"{h}: {c}" for h, c in zip(header, cells, strict=True)))
+                else:
                     rows.append(" | ".join(cells))
             if rows:
                 blocks.append(Block("table", "\n".join(rows), None))

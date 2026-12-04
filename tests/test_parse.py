@@ -75,7 +75,7 @@ def test_docx_headings_paragraphs_and_tables():
     assert kinds[:2] == [("heading", 1), ("para", 0)]
     assert ("heading", 2) in kinds
     table = next(b for b in doc.blocks if b.kind == "table")
-    assert table.text == "Gas | Factor\nCO2 | 1"
+    assert table.text == "Gas | Factor\nGas: CO2 | Factor: 1"
 
 
 def test_markdown_headings_and_code_fences():

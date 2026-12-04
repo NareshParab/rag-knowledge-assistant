@@ -29,7 +29,7 @@ from rag.rewrite import Turn, condense_question
 from rag.status import Status, decide_status
 from rag.verify import RawClaim, verify_claims
 
-PROMPT_VERSION = "answer_v1"
+PROMPT_VERSION = "answer_v2"
 MAX_CLAIMS = 8
 SNIPPET_CHARS = 400
 
@@ -41,6 +41,8 @@ Rules:
 one of the items you cite.
 3. If the evidence does not answer the question, set "answerable" to "no" and say what is \
 missing. Never use outside knowledge.
+   A passage on the same topic is not an answer: if the evidence never states the specific \
+thing asked (for example a penalty, price, date or amount), set "answerable" to "no".
 4. If the evidence answers only part of the question, set "answerable" to "partial" and say what \
 is missing.
 5. Give numbers, dates and names exactly as written in the evidence. Do not calculate, convert \
@@ -355,6 +357,7 @@ def answer_events(
             parsed.claims,
             {e.label: e.hit.text for e in evidence},
             require_quote=settings.require_quote,
+            question=question,
         )
         kept, removed_reasons, removed_debug = v.kept, v.removed, v.removed_debug
     trace["verification"] = {"kept": len(kept), "removed": removed_reasons}

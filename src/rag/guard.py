@@ -51,6 +51,8 @@ _CALCULATION = [
         r"\b(calculate|compute|work out|figure out|add up)\b\s+(my|our|the total|total|how much)\b",
         _I,
     ),
+    re.compile(r"\b(calculate|compute|work out|figure out)\b[^?.]*\b(my|our)\b", _I),
+    re.compile(r"\bhow many\b[^?.]*\b(will|would)\b[^?.]*\b(my|our|i|we)\b", _I),
     re.compile(r"\bhow much (will|would|do|did) (i|we) (owe|pay|have to pay)\b", _I),
     re.compile(r"\b(predict|forecast)\b", _I),
 ]
