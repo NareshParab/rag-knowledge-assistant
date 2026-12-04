@@ -1,0 +1,30 @@
+{"id": "H01", "type": "acronym", "question": "What does HRB stand for?", "expected": ["Harbour Review Board (HRB)"]}
+{"id": "H02", "type": "acronym", "question": "Full form of NCA?", "expected": ["Northern Coast Authority (NCA)"]}
+{"id": "H03", "type": "reworded", "question": "What is the cut-off date for the yearly greenhouse gas filing?", "expected": ["by 30 September of the year following"]}
+{"id": "H04", "type": "distractor", "question": "By when must the annual noise report be filed?", "expected": ["by 31 March of the year following"]}
+{"id": "H05", "type": "distractor", "question": "Which form do I use for the noise report?", "expected": ["Form NX-4"]}
+{"id": "H06", "type": "numeric", "question": "How much is charged per week of delay for the emissions report?", "expected": ["250 euro for each week"]}
+{"id": "H07", "type": "distractor", "question": "How much is charged per week of delay for the noise report?", "expected": ["150 euro for each week"]}
+{"id": "H08", "type": "reworded", "question": "For how many years must emissions paperwork be retained?", "expected": ["seven years after the end"]}
+{"id": "H09", "type": "distractor", "question": "How long should noise records be retained?", "expected": ["five years after the end"]}
+{"id": "H10", "type": "reworded", "question": "Is it OK for a company's own staff member to verify its report?", "expected": ["Persons employed by an operator cannot act"]}
+{"id": "H11", "type": "reworded", "question": "What is the appeal window for an emissions penalty?", "expected": ["within 21 days of receiving it"]}
+{"id": "H12", "type": "distractor", "question": "What is the appeal window for a noise penalty?", "expected": ["within 28 days"]}
+{"id": "H13", "type": "reworded", "question": "My fuel flow meter broke, for how long may consumption be estimated?", "expected": ["bunker delivery notes for no longer than 14 days"]}
+{"id": "H14", "type": "distractor", "question": "My hydrophone broke, for how long may noise be estimated?", "expected": ["no longer than 21 days"]}
+{"id": "H15", "type": "reworded", "question": "Below what ship size do the emissions rules not apply?", "expected": ["Vessels under 400 gross tonnage are outside"]}
+{"id": "H16", "type": "distractor", "question": "Below what ship size do the noise rules not apply?", "expected": ["under 300 gross tonnage"]}
+{"id": "H17", "type": "reworded", "question": "What must a company with no visits to port still send in?", "expected": ["still file a nil report"]}
+{"id": "H18", "type": "reworded", "question": "What does a verifier have to do after losing independence?", "expected": ["withdraw from the engagement at once"]}
+{"id": "H19", "type": "reworded", "question": "What background must someone have to be accredited as a verifier?", "expected": ["recognised qualification in marine engineering"]}
+{"id": "H20", "type": "reworded", "question": "How many years does accreditation last?", "expected": ["granted for five years"]}
+{"id": "H21", "type": "numeric", "question": "What monthly interest applies to unpaid fines?", "expected": ["2 percent per month"]}
+{"id": "H22", "type": "reworded", "question": "What is the status of a report that has no verifier statement?", "expected": ["treated as not filed", "will not be accepted"]}
+{"id": "H23", "type": "numeric", "question": "What gap between declared and verified totals is material?", "expected": ["more than 5 percent"]}
+{"id": "H24", "type": "reworded", "question": "Can ship-level numbers be made public?", "expected": ["only with the written consent of the operator"]}
+{"id": "H25", "type": "messy", "question": "late penalty emissions per wk", "expected": ["250 euro for each week"]}
+{"id": "H26", "type": "messy", "question": "hrb appeal days", "expected": ["within 21 days of receiving it"]}
+{"id": "H27", "type": "messy", "question": "verifier gifts allowed?", "expected": ["may not accept gifts above a nominal value"]}
+{"id": "H28", "type": "messy", "question": "nca confidentiality of vessel data", "expected": ["only with the written consent of the operator"]}
+{"id": "H29", "type": "acronym_indirect", "question": "Which vessels fall under the rules of the NCA?", "expected": ["calls at a harbour of the Northern Coast Authority"]}
+{"id": "H30", "type": "acronym_indirect", "question": "Who counts as an operator under NCA rules and which ships are excluded?", "expected": ["calls at a harbour of the Northern Coast Authority"]}

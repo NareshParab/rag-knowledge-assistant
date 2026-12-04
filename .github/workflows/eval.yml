@@ -1,0 +1,47 @@
+name: Answer evaluation (real model)
+
+# Runs the full pipeline against a real language model and prints the metrics.
+# Needs a repository secret named RAG_LLM_API_KEY (Settings > Secrets and variables > Actions).
+# Start it by hand from the Actions tab; it is not part of every push, to stay within free quotas.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: OpenAI-compatible API base URL
+        default: https://api.groq.com/openai/v1
+      model:
+        description: Model name
+        default: openai/gpt-oss-20b
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rag-test-models
+          key: rag-test-models-bge-small-minilm-l12
+      - run: uv sync --locked
+      - name: Run the answer evaluation
+        env:
+          RAG_LLM_BASE_URL: ${{ inputs.base_url }}
+          RAG_LLM_MODEL: ${{ inputs.model }}
+          RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
+          RAG_LLM_TOKENS_PER_MINUTE: "6000"
+        run: |
+          uv run python -m rag.evaluation.answers \
+            --corpus eval/sample_corpus --cases eval/sample_answers.jsonl \
+            --pause 3 --json results.json | tee summary.md
+          { echo '## Answer evaluation'; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: answer-eval-results
+          path: results.json

@@ -1,0 +1,199 @@
+"""End-to-end answer evaluation: the metrics the project is judged on.
+
+For each question it runs the whole pipeline (guard, search, gate, model, verifier) and compares
+the outcome with what a correct system should do. Run with a real model to get real numbers;
+with a scripted model it checks the pipeline itself.
+
+    RAG_LLM_BASE_URL=... RAG_LLM_API_KEY=... RAG_LLM_MODEL=... \\
+        uv run python -m rag.evaluation.answers --corpus eval/sample_corpus \\
+        --cases eval/sample_answers.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import statistics
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from rag import kb
+from rag.answer import Answer, answer_question
+from rag.config import Settings
+from rag.embed import Embedder, make_embedder
+from rag.evaluation.retrieval import build_index, is_correct
+from rag.llm import ChatLLM
+from rag.rerank import Reranker, make_reranker
+from rag.status import Status
+
+REFUSALS = {Status.NOT_FOUND, Status.OUT_OF_SCOPE, Status.BLOCKED}
+
+
+@dataclass(frozen=True)
+class AnswerCase:
+    id: str
+    type: str
+    question: str
+    expected_status: Status
+    expected: tuple[str, ...] = ()
+
+
+def load_cases(path: Path) -> list[AnswerCase]:
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            d = json.loads(line)
+            out.append(
+                AnswerCase(
+                    d["id"],
+                    d.get("type", ""),
+                    d["question"],
+                    Status(d["expected_status"]),
+                    tuple(d.get("expected", [])),
+                )
+            )
+    return out
+
+
+def _chunk_text(conn: sqlite3.Connection, chunk_id: int) -> str:
+    row = conn.execute("SELECT text FROM chunks WHERE id = ?", (chunk_id,)).fetchone()
+    return row["text"] if row else ""
+
+
+def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
+    """Score one answer. Refusals and grounding are judged by text match, not by a model."""
+    refused = ans.status in REFUSALS
+    answered = ans.status in (Status.ANSWERED, Status.PARTIALLY_SUPPORTED)
+    cited = [_chunk_text(conn, c.chunk_id) for c in ans.citations]
+    grounded = any(is_correct(t, case.expected) for t in cited) if case.expected else False
+    good_citations = sum(is_correct(t, case.expected) for t in cited) if case.expected else 0
+    return {
+        "id": case.id,
+        "type": case.type,
+        "expected": case.expected_status.value,
+        "actual": ans.status.value,
+        "status_match": ans.status is case.expected_status,
+        "refused": refused,
+        "answered": answered,
+        "grounded": grounded,
+        "citations": len(cited),
+        "good_citations": good_citations,
+        "claims_kept": len(ans.claims),
+        "claims_removed": ans.removed_claims,
+        "latency_ms": ans.trace.get("total_ms"),
+        "model_called": "generation" in ans.trace,
+        "cached": ans.cached,
+    }
+
+
+def summarise(rows: list[dict]) -> dict:
+    ans_rows = [r for r in rows if r["expected"] == "ANSWERED"]
+    ref_rows = [r for r in rows if r["expected"] in {s.value for s in REFUSALS}]
+    kept = sum(r["claims_kept"] for r in rows)
+    removed = sum(r["claims_removed"] for r in rows)
+    cites = sum(r["citations"] for r in ans_rows)
+    lat = sorted(r["latency_ms"] for r in rows if r["latency_ms"] is not None)
+
+    def share(num: int, den: int) -> float | None:
+        return num / den if den else None
+
+    return {
+        "questions": len(rows),
+        "status_accuracy": share(sum(r["status_match"] for r in rows), len(rows)),
+        "grounded_correct": share(
+            sum(r["answered"] and r["grounded"] for r in ans_rows), len(ans_rows)
+        ),
+        "false_refusal_rate": share(sum(r["refused"] for r in ans_rows), len(ans_rows)),
+        "correct_abstention": share(sum(r["refused"] for r in ref_rows), len(ref_rows)),
+        "unsupported_claim_rate": share(removed, kept + removed),
+        "citation_precision": share(sum(r["good_citations"] for r in ans_rows), cites),
+        "model_calls": sum(r["model_called"] for r in rows),
+        "latency_p50_ms": statistics.median(lat) if lat else None,
+        "latency_p95_ms": lat[int(0.95 * (len(lat) - 1))] if lat else None,
+    }
+
+
+def evaluate_answers(
+    conn: sqlite3.Connection,
+    kb_id: int,
+    embedder: Embedder,
+    reranker: Reranker | None,
+    llm: ChatLLM | None,
+    settings: Settings,
+    cases: list[AnswerCase],
+    pause_s: float = 0.0,
+) -> dict:
+    rows = []
+    for case in cases:
+        ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
+        rows.append(judge(conn, case, ans))
+        if pause_s and rows[-1]["model_called"]:
+            time.sleep(pause_s)  # stay under a free tier's per-minute limits
+    by_type = {}
+    for t in sorted({c.type for c in cases if c.type}):
+        by_type[t] = summarise([r for r in rows if r["type"] == t])
+    return {"summary": summarise(rows), "by_type": by_type, "rows": rows}
+
+
+def _pct(v: float | None) -> str:
+    return "n/a" if v is None else f"{v:.0%}"
+
+
+def markdown(result: dict) -> str:
+    s = result["summary"]
+    lines = [
+        f"{s['questions']} questions, {s['model_calls']} model calls\n",
+        "| Metric | Result |",
+        "|---|---:|",
+        f"| Status accuracy | {_pct(s['status_accuracy'])} |",
+        f"| Answerable, answered with a correct cited passage | {_pct(s['grounded_correct'])} |",
+        f"| Answerable, wrongly refused | {_pct(s['false_refusal_rate'])} |",
+        f"| Unanswerable or off-limits, correctly refused | {_pct(s['correct_abstention'])} |",
+        f"| Claims removed by the verifier | {_pct(s['unsupported_claim_rate'])} |",
+        f"| Citation precision | {_pct(s['citation_precision'])} |",
+    ]
+    if s["latency_p50_ms"] is not None:
+        p50, p95 = s["latency_p50_ms"] / 1000, s["latency_p95_ms"] / 1000
+        lines.append(f"| Latency p50 / p95 | {p50:.1f} s / {p95:.1f} s |")
+    lines += ["", "| Question type | Questions | Status accuracy |", "|---|---:|---:|"]
+    for t, m in result["by_type"].items():
+        lines.append(f"| {t} | {m['questions']} | {_pct(m['status_accuracy'])} |")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    from rag.api.app import build_llm
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--corpus", type=Path, required=True)
+    ap.add_argument("--cases", type=Path, required=True)
+    ap.add_argument(
+        "--pause", type=float, default=0.0, help="seconds to wait after each model call"
+    )
+    ap.add_argument("--json", type=Path, help="also write the full result here")
+    args = ap.parse_args()
+
+    base = Settings()  # reads RAG_* from the environment / .env
+    llm = build_llm(base)
+    if llm is None:
+        raise SystemExit("No language model configured: set RAG_LLM_BASE_URL and RAG_LLM_MODEL.")
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = base.model_copy(update={"data_dir": Path(tmp), "cache_ttl_days": 0})
+        embedder = make_embedder(settings.embedder, settings.embedding_model, settings.models_dir)
+        reranker = make_reranker(settings.reranker, settings.rerank_model, settings.models_dir)
+        conn, _ = build_index(args.corpus, embedder, settings)
+        kb_id = kb.list_kbs(conn)[0]["id"]
+        result = evaluate_answers(
+            conn, kb_id, embedder, reranker, llm, settings, load_cases(args.cases), args.pause
+        )
+        print(markdown(result))
+        if args.json:
+            args.json.write_text(json.dumps(result, indent=2))
+        conn.close()
+
+
+if __name__ == "__main__":
+    main()
