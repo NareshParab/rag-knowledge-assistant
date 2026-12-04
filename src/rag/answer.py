@@ -348,7 +348,7 @@ def answer_events(
             "latency_ms": round((time.perf_counter() - t_llm) * 1000, 1),
         }  # fmt: skip
 
-    kept, removed_reasons = [], []
+    kept, removed_reasons, removed_debug = [], [], []
     if parsed is not None:
         yield "stage", {"name": "verifying"}
         v = verify_claims(
@@ -356,8 +356,10 @@ def answer_events(
             {e.label: e.hit.text for e in evidence},
             require_quote=settings.require_quote,
         )
-        kept, removed_reasons = v.kept, v.removed
+        kept, removed_reasons, removed_debug = v.kept, v.removed, v.removed_debug
     trace["verification"] = {"kept": len(kept), "removed": removed_reasons}
+    if settings.debug_claims:  # evaluation only: this holds model text
+        trace["verification"]["debug"] = removed_debug
 
     status = decide_status(
         route=Route.ANSWER, gate_passed=True, generation_failed=failed,

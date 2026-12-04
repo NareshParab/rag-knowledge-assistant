@@ -78,6 +78,8 @@ def _detail(ans: Answer) -> str:
     removed = (t.get("verification") or {}).get("removed") or []
     if removed:
         parts.append(f"verifier removed {len(removed)}: {'; '.join(map(str, removed))[:200]}")
+    for reason, claim, quote in (t.get("verification") or {}).get("debug") or []:
+        parts.append(f"[{reason}] claim: {claim[:160]!r} quote: {quote[:120]!r}")
     if ans.missing:
         parts.append("model said the evidence was missing")
     return " | ".join(parts)

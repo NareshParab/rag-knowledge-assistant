@@ -31,6 +31,7 @@ _NUMBER_WORDS = {
     "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
 }  # fmt: skip
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
+_LABEL_NUMBER = re.compile(r"\b[A-Z](\d{1,2})\b")  # "P4", "S2", "Q3": a label that holds a number
 _WORD = re.compile(r"[a-z0-9]+")
 _QUOTE_SPLIT = re.compile(r"…|\.\.\.")
 
@@ -48,6 +49,7 @@ def normalize(text: str) -> str:
 
 def numbers_in(text: str) -> set[str]:
     out = {m.group(0).replace(",", "").rstrip(".") for m in _NUMBER.finditer(text)}
+    out |= {m.group(1) for m in _LABEL_NUMBER.finditer(text)}
     for w in _WORD.findall(text.lower()):
         if w in _NUMBER_WORDS:
             out.add(str(_NUMBER_WORDS[w]))
@@ -80,6 +82,7 @@ class VerifiedClaim:
 class Verification:
     kept: list[VerifiedClaim] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)  # reasons only: never claim text
+    removed_debug: list[tuple[str, str, str]] = field(default_factory=list)  # reason, claim, quote
 
 
 def _quote_ok(quote: str, haystacks: list[str]) -> bool:
@@ -88,6 +91,11 @@ def _quote_ok(quote: str, haystacks: list[str]) -> bool:
     if not segments or max(len(s) for s in segments) < MIN_QUOTE_SEGMENT:
         return False
     return all(any(s in h for h in haystacks) for s in segments if len(s) >= MIN_QUOTE_SEGMENT)
+
+
+def _drop(result: Verification, reason: str, claim: RawClaim) -> None:
+    result.removed.append(reason)
+    result.removed_debug.append((reason, claim.text, claim.quote or ""))
 
 
 def verify_claims(
@@ -102,14 +110,14 @@ def verify_claims(
     for claim in claims:
         text = " ".join(claim.text.split())
         if not text:
-            result.removed.append("empty_claim")
+            _drop(result, "empty_claim", claim)
             continue
         if len(text) > MAX_CLAIM_CHARS:
-            result.removed.append("claim_too_long")
+            _drop(result, "claim_too_long", claim)
             continue
         labels = [lab for lab in dict.fromkeys(claim.evidence) if lab in evidence]
         if not labels:
-            result.removed.append("no_valid_citation" if claim.evidence else "no_citation")
+            _drop(result, "no_valid_citation" if claim.evidence else "no_citation", claim)
             continue
         cited = [evidence[lab] for lab in labels]
         cited_norm = [normalize(c) for c in cited]
@@ -117,17 +125,17 @@ def verify_claims(
         quote = " ".join(claim.quote.split()) if claim.quote else None
         if quote:
             if not _quote_ok(quote, cited_norm):
-                result.removed.append("quote_not_found")
+                _drop(result, "quote_not_found", claim)
                 continue
         elif require_quote:
-            result.removed.append("quote_missing")
+            _drop(result, "quote_missing", claim)
             continue
 
         claim_numbers = {n for n in _NUMBER.findall(text)}
         if claim_numbers:
             supported = numbers_in(" ".join(cited))
             if any(n.replace(",", "").rstrip(".") not in supported for n in claim_numbers):
-                result.removed.append("number_not_supported")
+                _drop(result, "number_not_supported", claim)
                 continue
 
         claim_stems = _stems(text)
@@ -135,7 +143,7 @@ def verify_claims(
             evidence_stems = _stems(" ".join(cited))
             needed = min_overlap_quoted if quote else min_overlap
             if len(claim_stems & evidence_stems) / len(claim_stems) < needed:
-                result.removed.append("low_overlap")
+                _drop(result, "low_overlap", claim)
                 continue
 
         result.kept.append(VerifiedClaim(text, labels, quote))

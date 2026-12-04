@@ -45,6 +45,7 @@ jobs:
           RAG_LLM_MODEL: ${{ inputs.model }}
           RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
+          RAG_DEBUG_CLAIMS: "true"  # show removed claims in this private log
           RAG_LLM_REASONING_EFFORT: low  # reasoning tokens count against the daily allowance
           CORPUS: ${{ inputs.corpus }}
           CASES: ${{ inputs.cases }}

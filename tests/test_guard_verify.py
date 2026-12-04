@@ -235,3 +235,22 @@ def test_gate_uses_the_best_value_of_the_chosen_signal():
 def test_gate_fails_closed_when_the_signal_is_missing():
     assert passes([hit(vec=0.9)], Gate("rerank", -99.0)) == (False, None)
     assert passes([], Gate("vector", 0.0)) == (False, None)
+
+
+def test_a_number_inside_a_label_counts_as_a_number():
+    evidence = {"E1": "P4 Stakeholders | Stakeholder groups, engagement channels"}
+    claim = RawClaim(
+        "Principle 4 covers stakeholder groups and engagement channels.",
+        ["E1"],
+        "Stakeholder groups, engagement channels",
+    )
+    assert verify_claims([claim], evidence).kept
+    bad = RawClaim("Principle 5 covers stakeholder groups.", ["E1"], "Stakeholder groups")
+    assert verify_claims([bad], evidence).removed == ["number_not_supported"]
+
+
+def test_removed_claims_are_kept_for_debugging_but_apart_from_the_reasons():
+    out = verify_claims(
+        [RawClaim("A made up fact.", ["E1"], "not in the text at all")], {"E1": "x"}
+    )
+    assert out.removed == ["quote_not_found"] and out.removed_debug[0][1] == "A made up fact."

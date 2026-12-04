@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     answer_top_k: int = Field(default=8, ge=1, le=30)
     answer_max_evidence: int = Field(default=4, ge=1, le=12)
     answer_evidence_tokens: int = Field(default=1800, ge=200)  # budget for the evidence block
+    debug_claims: bool = False  # evaluation only: show removed claims (never for live use)
     answer_max_tokens: int = Field(default=700, ge=100, le=4000)
     require_quote: bool = True
     # Evidence gate thresholds (see rag.gate). These defaults come from `python -m
