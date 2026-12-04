@@ -15,6 +15,7 @@ from rag.evaluation.answers import (
     summarise,
 )
 from rag.evaluation.retrieval import build_index
+from rag.llm import LLMError
 from rag.rerank import FakeReranker
 from rag.status import Status
 
@@ -78,6 +79,36 @@ def test_the_whole_pipeline_with_an_honest_model_scores_well(pipeline):
     )  # refusals skip the model
     table = markdown(result)
     assert "Status accuracy" in table and "out_of_scope" in table and "| trick |" in table
+
+
+class FlakyLLM:
+    """Fails the first `n` calls the way a rate-limited provider does, then behaves."""
+
+    model_id = "flaky"
+
+    def __init__(self, inner, n):
+        self.inner, self.left = inner, n
+
+    def complete(self, *a, **kw):
+        if self.left > 0:
+            self.left -= 1
+            raise LLMError("busy", 429, "rate_limit_exceeded per day")
+        return self.inner.complete(*a, **kw)
+
+
+def test_rate_limited_questions_are_retried_not_scored_as_wrong(pipeline, monkeypatch):
+    monkeypatch.setattr("rag.evaluation.answers.time.sleep", lambda s: None)
+    conn, kb_id, embedder, settings = pipeline
+    cases = [c for c in load_cases(CASES) if c.expected_status is Status.ANSWERED][:6]
+    oracle = OracleLLM({c.question: c.expected for c in cases})
+    flaky = FlakyLLM(oracle, 3)
+    args = (conn, kb_id, embedder, FakeReranker(), flaky, settings, cases)
+    first = evaluate_answers(*args)
+    assert sum(r["actual"] == "SYSTEM_ERROR" for r in first["rows"]) == 3
+    assert "per day" in next(r for r in first["rows"] if r["actual"] == "SYSTEM_ERROR")["detail"]
+    flaky.left = 3
+    again = evaluate_answers(*args, error_rounds=2, error_wait_s=0)
+    assert not any(r["actual"] == "SYSTEM_ERROR" for r in again["rows"])
 
 
 def test_judge_marks_grounding_by_cited_text(pipeline):

@@ -319,7 +319,7 @@ def answer_events(
     trace["evidence"] = [{"label": e.label, "chunk_id": e.hit.chunk_id} for e in evidence]
 
     yield "stage", {"name": "drafting"}
-    parsed, failed, attempts, error_status = None, False, 0, None
+    parsed, failed, attempts, error_status, error_reason = None, False, 0, None, ""
     if llm is None:
         failed = True
         trace["generation"] = {"error": "no language model configured"}
@@ -341,9 +341,10 @@ def answer_events(
                     parsed = None
             failed = parsed is None
         except LLMError as exc:
-            failed, error_status = True, exc.status_code
+            failed, error_status, error_reason = True, exc.status_code, exc.reason
         trace["generation"] = {
             "model": llm.model_id, "attempts": attempts, "error_status": error_status,
+            "error_reason": error_reason,
             "latency_ms": round((time.perf_counter() - t_llm) * 1000, 1),
         }  # fmt: skip
 

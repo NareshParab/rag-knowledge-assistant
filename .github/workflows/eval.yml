@@ -47,7 +47,7 @@ jobs:
         run: |
           uv run python -m rag.evaluation.answers \
             --corpus "$CORPUS" --cases "$CASES" \
-            --pause 3 --json results.json | tee summary.md
+            --pause 6 --retry-rounds 3 --retry-wait 120 --json results.json | tee summary.md
           { echo '## Answer evaluation'; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

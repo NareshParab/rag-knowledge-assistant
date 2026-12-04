@@ -69,7 +69,8 @@ def _detail(ans: Answer) -> str:
     gen = t.get("generation") or {}
     parts = []
     if gen.get("error") or gen.get("error_status"):
-        parts.append(f"model error {gen.get('error') or gen.get('error_status')}")
+        code = gen.get("error") or gen.get("error_status")
+        parts.append(f"model error {code} {gen.get('error_reason', '')}".strip())
     if gen.get("attempts", 1) and gen.get("attempts", 1) > 1:
         parts.append(f"{gen['attempts']} attempts")
     if (t.get("gate") or {}).get("passed") is False:
@@ -145,13 +146,33 @@ def evaluate_answers(
     settings: Settings,
     cases: list[AnswerCase],
     pause_s: float = 0.0,
+    error_rounds: int = 0,
+    error_wait_s: float = 60.0,
 ) -> dict:
-    rows = []
-    for case in cases:
-        ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
-        rows.append(judge(conn, case, ans))
-        if pause_s and rows[-1]["model_called"]:
-            time.sleep(pause_s)  # stay under a free tier's per-minute limits
+    """Run every case. Cases that fail on the provider's rate limit are retried in later rounds.
+
+    A failed call says nothing about answer quality, so it is retried after a wait rather than
+    scored. A case still failing after the last round is reported as a system error.
+    """
+    results: dict[str, dict] = {}
+    todo = list(cases)
+    for rnd in range(error_rounds + 1):
+        if rnd:
+            print(f"retry round {rnd}: {len(todo)} questions after a {error_wait_s:.0f} s wait")
+            time.sleep(error_wait_s)
+        failed = []
+        for case in todo:
+            ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
+            row = judge(conn, case, ans)
+            results[case.id] = row
+            if ans.status is Status.SYSTEM_ERROR:
+                failed.append(case)
+            if pause_s and row["model_called"]:
+                time.sleep(pause_s)  # stay under a free tier's per-minute limits
+        todo = failed
+        if not todo:
+            break
+    rows = [results[c.id] for c in cases]
     by_type = {}
     for t in sorted({c.type for c in cases if c.type}):
         by_type[t] = summarise([r for r in rows if r["type"] == t])
@@ -193,6 +214,9 @@ def main() -> None:
     ap.add_argument(
         "--pause", type=float, default=0.0, help="seconds to wait after each model call"
     )
+    ap.add_argument("--retry-rounds", type=int, default=0, help="rounds that retry failed calls")
+    ap.add_argument("--retry-wait", type=float, default=60.0, help="seconds before each round")
+    ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
     ap.add_argument("--json", type=Path, help="also write the full result here")
     args = ap.parse_args()
 
@@ -206,9 +230,13 @@ def main() -> None:
         reranker = make_reranker(settings.reranker, settings.rerank_model, settings.models_dir)
         conn, _ = build_index(args.corpus, embedder, settings)
         kb_id = kb.list_kbs(conn)[0]["id"]
+        cases = load_cases(args.cases)
+        if args.limit:
+            cases = cases[: args.limit]
         result = evaluate_answers(
-            conn, kb_id, embedder, reranker, llm, settings, load_cases(args.cases), args.pause
-        )
+            conn, kb_id, embedder, reranker, llm, settings, cases, args.pause,
+            args.retry_rounds, args.retry_wait,
+        )  # fmt: skip
         print(markdown(result))
         bad = [r for r in result["rows"] if not r["status_match"]]
         print(f"\n## Wrong status ({len(bad)})\n")

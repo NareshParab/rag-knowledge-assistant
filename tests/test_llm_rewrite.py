@@ -95,6 +95,31 @@ def test_errors_never_contain_the_prompt():
     assert "secret prompt" not in str(err.value)
 
 
+def test_error_reason_names_the_limit_but_never_the_content():
+    body = {
+        "error": {
+            "type": "tokens",
+            "code": "rate_limit_exceeded",
+            "message": "Rate limit reached on tokens per day (TPD): the secret prompt",
+        }
+    }
+
+    def handler(req):
+        return httpx.Response(429, json=body, headers={"Retry-After": "900"})
+
+    with pytest.raises(LLMError) as err:
+        make(handler).complete("s", "the secret prompt")
+    assert "per day" in err.value.reason and "rate_limit_exceeded" in err.value.reason
+    assert "secret prompt" not in err.value.reason and "secret prompt" not in str(err.value)
+
+    def bad(req):
+        return httpx.Response(400, json={"error": {"code": "json_validate_failed"}})
+
+    with pytest.raises(LLMError) as err:
+        make(bad).complete("s", "u")
+    assert err.value.status_code == 400 and err.value.reason == "json_validate_failed"
+
+
 def test_malformed_reply_is_an_llm_error():
     with pytest.raises(LLMError, match="malformed"):
         make(lambda req: httpx.Response(200, json={"nope": 1})).complete("s", "u")
