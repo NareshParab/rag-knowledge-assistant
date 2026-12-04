@@ -18,6 +18,9 @@ on:
       cases:
         description: Questions file (JSON lines)
         default: eval/my_answers.jsonl
+      limit:
+        description: Only the first N questions (0 = all)
+        default: "0"
 
 permissions:
   contents: read
@@ -25,7 +28,7 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -44,9 +47,10 @@ jobs:
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
           CORPUS: ${{ inputs.corpus }}
           CASES: ${{ inputs.cases }}
+          LIMIT: ${{ inputs.limit }}
         run: |
           uv run python -m rag.evaluation.answers \
-            --corpus "$CORPUS" --cases "$CASES" \
+            --corpus "$CORPUS" --cases "$CASES" --limit "$LIMIT" \
             --pause 6 --retry-rounds 3 --retry-wait 120 --json results.json | tee summary.md
           { echo '## Answer evaluation'; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

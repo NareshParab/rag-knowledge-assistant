@@ -155,6 +155,7 @@ def evaluate_answers(
     scored. A case still failing after the last round is reported as a system error.
     """
     results: dict[str, dict] = {}
+    streak = 0
     todo = list(cases)
     for rnd in range(error_rounds + 1):
         if rnd:
@@ -165,14 +166,43 @@ def evaluate_answers(
             ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
             row = judge(conn, case, ans)
             results[case.id] = row
+            print(
+                f"[{len(results)}/{len(cases)}] {case.id} {row['actual']}"
+                f"{' ' + row['detail'] if row['detail'] else ''}",
+                flush=True,
+            )
             if ans.status is Status.SYSTEM_ERROR:
                 failed.append(case)
+                streak += 1
+                if streak >= 6 and "per day" in row["detail"]:
+                    print(
+                        "Daily quota is used up: stopping; run again after it resets.", flush=True
+                    )
+                    for c in cases:
+                        results.setdefault(c.id, _skipped(c))
+                    return _result(cases, results)
+            else:
+                streak = 0
             if pause_s and row["model_called"]:
                 time.sleep(pause_s)  # stay under a free tier's per-minute limits
         todo = failed
         if not todo:
             break
-    rows = [results[c.id] for c in cases]
+    return _result(cases, results)
+
+
+def _skipped(case: AnswerCase) -> dict:
+    return {
+        "id": case.id, "type": case.type, "expected": case.expected_status.value,
+        "actual": "SYSTEM_ERROR", "status_match": False, "refused": False, "answered": False,
+        "grounded": False, "citations": 0, "good_citations": 0, "claims_kept": 0,
+        "claims_removed": 0, "latency_ms": None, "model_called": False, "cached": False,
+        "detail": "not run",
+    }  # fmt: skip
+
+
+def _result(cases: list[AnswerCase], results: dict[str, dict]) -> dict:
+    rows = [results[c.id] for c in cases if c.id in results]
     by_type = {}
     for t in sorted({c.type for c in cases if c.type}):
         by_type[t] = summarise([r for r in rows if r["type"] == t])
