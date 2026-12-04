@@ -12,3 +12,10 @@ Golden set format (JSON Lines): `{"id": "Q01", "question": "...", "expected": ["
 A retrieved chunk counts as correct if its text contains any of the `expected` strings
 (case-insensitive, whitespace-normalised). Matching on text, not on chunk ids, keeps the golden set
 valid when chunking changes.
+
+## Running the real-model evaluation in daily batches
+
+The free Groq plan allows roughly 200,000 tokens a day, about 55 questions. `eval/my_answers.jsonl`
+is split into four mixed batches (`eval/batches/batch_1..4.jsonl`, every question type in each).
+Run one batch per day from the Actions tab ("Answer evaluation (real model)", set `cases` to the
+batch file) and combine the results.

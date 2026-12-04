@@ -17,7 +17,7 @@ on:
         default: eval/corpus
       cases:
         description: Questions file (JSON lines)
-        default: eval/my_answers.jsonl
+        default: eval/batches/batch_1.jsonl
       limit:
         description: Only the first N questions (0 = all)
         default: "0"
@@ -45,6 +45,7 @@ jobs:
           RAG_LLM_MODEL: ${{ inputs.model }}
           RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
+          RAG_LLM_REASONING_EFFORT: low  # reasoning tokens count against the daily allowance
           CORPUS: ${{ inputs.corpus }}
           CASES: ${{ inputs.cases }}
           LIMIT: ${{ inputs.limit }}

@@ -147,3 +147,9 @@ def test_real_models_with_an_honest_model_answer_and_refuse_correctly(tmp_path, 
     assert s["grounded_correct"] >= 0.85
     assert s["correct_abstention"] >= 0.90 and s["unsupported_claim_rate"] == 0.0
     conn.close()
+
+
+def test_batches_partition_the_question_set():
+    ids = [c.id for c in load_cases(ROOT / "my_answers.jsonl")]
+    batched = [c.id for i in range(1, 5) for c in load_cases(ROOT / "batches" / f"batch_{i}.jsonl")]
+    assert sorted(ids) == sorted(batched) and len(set(batched)) == len(batched)
