@@ -63,6 +63,25 @@ def _chunk_text(conn: sqlite3.Connection, chunk_id: int) -> str:
     return row["text"] if row else ""
 
 
+def _detail(ans: Answer) -> str:
+    """Why an answer ended as it did (error, gate, verifier). Never contains claim text."""
+    t = ans.trace
+    gen = t.get("generation") or {}
+    parts = []
+    if gen.get("error") or gen.get("error_status"):
+        parts.append(f"model error {gen.get('error') or gen.get('error_status')}")
+    if gen.get("attempts", 1) and gen.get("attempts", 1) > 1:
+        parts.append(f"{gen['attempts']} attempts")
+    if (t.get("gate") or {}).get("passed") is False:
+        parts.append("stopped by the evidence gate")
+    removed = (t.get("verification") or {}).get("removed") or []
+    if removed:
+        parts.append(f"verifier removed {len(removed)}: {'; '.join(map(str, removed))[:200]}")
+    if ans.missing:
+        parts.append("model said the evidence was missing")
+    return " | ".join(parts)
+
+
 def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
     """Score one answer. Refusals and grounding are judged by text match, not by a model."""
     refused = ans.status in REFUSALS
@@ -86,6 +105,7 @@ def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
         "latency_ms": ans.trace.get("total_ms"),
         "model_called": "generation" in ans.trace,
         "cached": ans.cached,
+        "detail": _detail(ans),
     }
 
 
@@ -190,6 +210,10 @@ def main() -> None:
             conn, kb_id, embedder, reranker, llm, settings, load_cases(args.cases), args.pause
         )
         print(markdown(result))
+        bad = [r for r in result["rows"] if not r["status_match"]]
+        print(f"\n## Wrong status ({len(bad)})\n")
+        for r in bad:
+            print(f"- {r['id']} expected {r['expected']}, got {r['actual']}: {r['detail']}")
         if args.json:
             args.json.write_text(json.dumps(result, indent=2))
         conn.close()
