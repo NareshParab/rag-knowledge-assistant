@@ -300,3 +300,9 @@ def test_a_short_claim_anchored_by_numbers_and_a_quote_skips_the_overlap_bar():
         "1 kWh = 3.6 MJ",
     )
     assert verify_claims([long_claim], evidence).removed == ["low_overlap"]
+
+
+def test_how_much_will_i_save_is_a_calculation_request():
+    q = "How much will I save if I replace all my motors? Work it out for 200 motors."
+    assert classify_question(q).route is Route.OUT_OF_SCOPE
+    assert classify_question("How much energy do motors typically save?").route is Route.ANSWER

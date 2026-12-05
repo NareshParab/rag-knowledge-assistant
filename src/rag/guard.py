@@ -53,7 +53,11 @@ _CALCULATION = [
     ),
     re.compile(r"\b(calculate|compute|work out|figure out)\b[^?.]*\b(my|our)\b", _I),
     re.compile(r"\bhow many\b[^?.]*\b(will|would)\b[^?.]*\b(my|our|i|we)\b", _I),
-    re.compile(r"\bhow much (will|would|do|did) (i|we) (owe|pay|have to pay)\b", _I),
+    re.compile(
+        r"\bhow much (will|would|could|do|did) (i|we) (owe|pay|have to pay|save|earn|gain|spend)\b",
+        _I,
+    ),
+    re.compile(r"\bwork (it|this|that) out for\b", _I),
     re.compile(r"\b(predict|forecast)\b", _I),
 ]
 
