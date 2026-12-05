@@ -15,6 +15,7 @@ says so", and it is why a made-up quote or a wrong number cannot reach the user.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass, field
 
@@ -128,7 +129,8 @@ def verify_claims(
         cited = [evidence[lab] for lab in labels]
         cited_norm = [normalize(c) for c in cited]
 
-        quote = " ".join(claim.quote.split()) if claim.quote else None
+        # the prompt shows the model escaped text ("S&amp;P"), so models sometimes copy it that way
+        quote = " ".join(html.unescape(claim.quote).split()) if claim.quote else None
         if quote:
             if not _quote_ok(quote, cited_norm):
                 _drop(result, "quote_not_found", claim)

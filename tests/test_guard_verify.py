@@ -278,3 +278,9 @@ def test_compute_and_how_many_will_my_are_calculation_requests():
         assert classify_question(q).route is Route.OUT_OF_SCOPE
     assert classify_question("How are carbon credits calculated?").route is Route.ANSWER
     assert classify_question("How many categories does Scope 3 have?").route is Route.ANSWER
+
+
+def test_a_quote_copied_in_escaped_form_still_matches():
+    evidence = {"E1": "Ratings used: MSCI, Sustainalytics, S&P CSA, CRISIL."}
+    claim = RawClaim("The ratings are MSCI and CRISIL.", ["E1"], "Ratings used: MSCI, S&amp;P CSA")
+    assert verify_claims([claim], evidence).kept
