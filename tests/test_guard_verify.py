@@ -282,5 +282,7 @@ def test_compute_and_how_many_will_my_are_calculation_requests():
 
 def test_a_quote_copied_in_escaped_form_still_matches():
     evidence = {"E1": "Ratings used: MSCI, Sustainalytics, S&P CSA, CRISIL."}
-    claim = RawClaim("The ratings are MSCI and CRISIL.", ["E1"], "Ratings used: MSCI, S&amp;P CSA")
+    claim = RawClaim(
+        "The ratings are MSCI and CRISIL.", ["E1"], "Sustainalytics, S&amp;P CSA, CRISIL."
+    )
     assert verify_claims([claim], evidence).kept
