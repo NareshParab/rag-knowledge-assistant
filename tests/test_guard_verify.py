@@ -286,3 +286,17 @@ def test_a_quote_copied_in_escaped_form_still_matches():
         "The ratings are MSCI and CRISIL.", ["E1"], "Sustainalytics, S&amp;P CSA, CRISIL."
     )
     assert verify_claims([claim], evidence).kept
+
+
+def test_a_short_claim_anchored_by_numbers_and_a_quote_skips_the_overlap_bar():
+    evidence = {"E1": "Units: 1 kWh = 3.6 MJ; 1 toe = 11,630 kWh"}
+    ok = RawClaim("1 kWh equals 3.6 MJ", ["E1"], "1 kWh = 3.6 MJ")
+    assert verify_claims([ok], evidence).kept
+    wrong_number = RawClaim("1 kWh equals 4.6 MJ", ["E1"], "1 kWh = 3.6 MJ")
+    assert verify_claims([wrong_number], evidence).removed == ["number_not_supported"]
+    long_claim = RawClaim(
+        "1 kWh equals 3.6 MJ and this makes electricity far cheaper than any other fuel today",
+        ["E1"],
+        "1 kWh = 3.6 MJ",
+    )
+    assert verify_claims([long_claim], evidence).removed == ["low_overlap"]

@@ -23,6 +23,7 @@ from rag.retrieve_text import STOPWORDS
 
 MAX_CLAIM_CHARS = 700
 MIN_QUOTE_SEGMENT = 8
+MAX_ANCHORED_WORDS = 8
 
 _NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -152,7 +153,10 @@ def verify_claims(
                 continue
 
         claim_stems = _stems(text)
-        if claim_stems:
+        # A short claim built around checked numbers and a verified quote ("1 kWh equals 3.6 MJ" for
+        # the quote "1 kWh = 3.6 MJ") has little vocabulary to compare, and the numbers anchor it.
+        anchored = bool(quote and claim_numbers and len(text.split()) <= MAX_ANCHORED_WORDS)
+        if claim_stems and not anchored:
             evidence_stems = _stems(" ".join(cited))
             needed = min_overlap_quoted if quote else min_overlap
             if len(claim_stems & evidence_stems) / len(claim_stems) < needed:
