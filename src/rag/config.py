@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
     max_docx_uncompressed_bytes: int = 200 * 1024 * 1024
     max_zip_entries: int = 3000
+    max_documents_per_version: int = Field(default=200, ge=1)
+    max_json_bytes: int = Field(default=64 * 1024, ge=1024)  # any request that is not an upload
+
+    # Access. Empty token = open (fine on 127.0.0.1); set one before exposing the app anywhere.
+    api_token: SecretStr = SecretStr("")
+    demo_mode: bool = False  # read-only: questions and search only, no uploads or changes
 
     # Embeddings
     embedder: Literal["fastembed", "fake"] = "fastembed"

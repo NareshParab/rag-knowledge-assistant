@@ -38,6 +38,8 @@ _LABELLED = re.compile(
     r"\b(scope|principle|category|categories|section|part|annex|schedule|article|step|phase|tier"
     r"|level|class|type|group|chapter|clause|table|figure|iso|gri)\s+(\d{1,3})\b"
 )
+_URL = re.compile(r"(?:https?://|ftp://|www\.)[^\s<>\"')\]]+", re.I)
+_MARKUP = re.compile(r"!\[|\]\(|</?[a-z!][^>]*>", re.I)
 _WORD = re.compile(r"[a-z0-9]+")
 _QUOTE_SPLIT = re.compile(r"…|\.\.\.")
 
@@ -145,6 +147,16 @@ def verify_claims(
         stripped = normalize(text)
         for m in reversed(own):
             stripped = stripped[: m.start(2)] + stripped[m.end(2) :]
+        # Links and markup are a way to smuggle data out through a rendered answer, so a claim
+        # may only carry a link that its own source contains, and never markup.
+        if _MARKUP.search(text):
+            _drop(result, "markup_in_claim", claim)
+            continue
+        urls = [u.rstrip(".,;:").casefold() for u in _URL.findall(text)]
+        if urls and not all(any(u in c for c in cited_norm) for u in urls):
+            _drop(result, "url_not_supported", claim)
+            continue
+
         claim_numbers = {n for n in _NUMBER.findall(stripped)}
         if claim_numbers:
             supported = numbers_in(" ".join(cited))

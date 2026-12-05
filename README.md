@@ -119,6 +119,20 @@ What this does and does not show:
 
 Reproduce: `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden_hard.jsonl`
 
+## Security
+
+The full analysis is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). In short:
+
+- A guard refuses attacks on the assistant (including disguised ones) before any search or model call.
+- Documents reach the model only as escaped, quoted data; the model's answer is then checked claim by
+  claim against the sources, and a claim with a link, markup, a wrong number or a made-up quote is removed.
+- Uploads are checked by content, size, structure and name; request bodies are size-limited; there is no
+  logging of questions, documents or model text.
+- Set `RAG_API_TOKEN` to require a bearer token, `RAG_DEMO_MODE=true` for a read-only demo.
+- A dependency audit and a secret scan run in CI. 100 tests cover these defences.
+
+Honest limits are listed in the threat model (for example, the guard is a filter, not a proof).
+
 ## Run it
 
 ```bash
@@ -145,7 +159,7 @@ uv run ruff check . && uv run ruff format --check .
 | 2 | Hybrid retrieval and fusion, evaluation tool (done; real baseline needs real documents) |
 | 3 | Reranker, abbreviation glossary, question rewriting (done) |
 | 4 | Grounded answers, verifier, abstention gate, pacing, cache, progress streaming (done; real-model numbers pending a key) |
-| 5 | Evaluation-driven tuning, security hardening |
+| 5 | Security hardening: threat model, injection tests, token, demo mode, limits (done) |
 | 6-7 | Web interface: chat, citations, pipeline inspector, evaluation dashboard |
 | 8 | Documentation, results, demo |
 

@@ -2,54 +2,118 @@
   "asOf": "5 December 2026",
   "branch": "eval-hardening (Days 1-4 are merged into main)",
   "areas": [
-    {"name": "Document ingestion (upload, parse, chunk)", "weight": 10, "done": 90,
-     "doneText": "PDF, Word, Markdown and text upload; zip-bomb and file checks; structure-aware chunking with page numbers; table rows labelled by column.",
-     "todo": "Scanned PDFs (OCR) and spreadsheets are not supported."},
-    {"name": "Database and storage", "weight": 8, "done": 90,
-     "doneText": "One SQLite file with keyword index, vector index, versioned knowledge bases (build, activate, retire, delete) and an answer cache.",
-     "todo": "Nothing planned beyond a backup/export option."},
-    {"name": "Retrieval (search)", "weight": 12, "done": 90,
-     "doneText": "Keyword plus meaning search, rank fusion, reranker, abbreviation glossary mined from the documents, follow-up question rewriting. Right passage in the top 3 for 98% of your questions.",
-     "todo": "Retrieval is weakest on paraphrased questions; larger rerankers and multi-query search are untried."},
-    {"name": "Answer generation and checking", "weight": 14, "done": 85,
-     "doneText": "Guard against tricks and calculation requests, evidence gate, JSON answers with quotes, a no-model verifier, status for every outcome, token pacing, rate limit.",
-     "todo": "The verifier cannot catch a claim that contradicts its quote (a dropped 'not'). Near-miss questions can still get a related answer."},
-    {"name": "Language-model connection", "weight": 6, "done": 85,
-     "doneText": "Groq free tier through a standard interface; fallback model; bounded waits on rate limits; provider error codes recorded without content.",
-     "todo": "Free daily token limit caps testing at about 50 to 100 questions a day."},
-    {"name": "API (web service)", "weight": 8, "done": 80,
-     "doneText": "Health, knowledge bases, versions, uploads, search, glossary, ask and streaming ask, gate settings.",
-     "todo": "Demo mode, upload size limits per request, and a final review of every endpoint."},
-    {"name": "Evaluation and measurement", "weight": 10, "done": 80,
-     "doneText": "Retrieval ablation, gate calibration, answer metrics, per-question failure report, retry on rate limits, daily batches. Real results on your 209 questions.",
-     "todo": "Five questions still to run, a combined results table, an in-app evaluation page."},
-    {"name": "Security hardening", "weight": 8, "done": 40,
-     "doneText": "No content in errors or logs, filename cleaning, zip-slip and zip-bomb checks, injection-proof search queries, security headers, prompt-injection guard, secret scanning in CI.",
-     "todo": "Injection test suite, threat model, dependency audit, upload limits, demo mode."},
-    {"name": "Frontend (web interface)", "weight": 18, "done": 0,
-     "doneText": "Designed in the blueprint (mockups) only.",
-     "todo": "Chat with citation chips and source viewer, pipeline inspector, knowledge-base manager, evaluation dashboard."},
-    {"name": "Documentation, CI and packaging", "weight": 6, "done": 55,
-     "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow.",
-     "todo": "Architecture diagram, final results table, demo script, resume bullets, cleanup."}
+    {
+      "name": "Document ingestion (upload, parse, chunk)",
+      "weight": 10,
+      "done": 90,
+      "doneText": "PDF, Word, Markdown and text upload; zip-bomb and file checks; structure-aware chunking with page numbers; table rows labelled by column.",
+      "todo": "Scanned PDFs (OCR) and spreadsheets are not supported."
+    },
+    {
+      "name": "Database and storage",
+      "weight": 8,
+      "done": 90,
+      "doneText": "One SQLite file with keyword index, vector index, versioned knowledge bases (build, activate, retire, delete) and an answer cache.",
+      "todo": "Nothing planned beyond a backup/export option."
+    },
+    {
+      "name": "Retrieval (search)",
+      "weight": 12,
+      "done": 90,
+      "doneText": "Keyword plus meaning search, rank fusion, reranker, abbreviation glossary mined from the documents, follow-up question rewriting. Right passage in the top 3 for 98% of your questions.",
+      "todo": "Retrieval is weakest on paraphrased questions; larger rerankers and multi-query search are untried."
+    },
+    {
+      "name": "Answer generation and checking",
+      "weight": 14,
+      "done": 85,
+      "doneText": "Guard against tricks and calculation requests, evidence gate, JSON answers with quotes, a no-model verifier, status for every outcome, token pacing, rate limit.",
+      "todo": "The verifier cannot catch a claim that contradicts its quote (a dropped 'not'). Near-miss questions can still get a related answer."
+    },
+    {
+      "name": "Language-model connection",
+      "weight": 6,
+      "done": 85,
+      "doneText": "Groq free tier through a standard interface; fallback model; bounded waits on rate limits; provider error codes recorded without content.",
+      "todo": "Free daily token limit caps testing at about 50 to 100 questions a day."
+    },
+    {
+      "name": "API (web service)",
+      "weight": 8,
+      "done": 90,
+      "doneText": "Health, knowledge bases, versions, uploads, search, glossary, ask and streaming ask, gate settings. Optional token, demo mode and request limits.",
+      "todo": "CORS for the frontend dev server (added with the frontend) and a final endpoint review."
+    },
+    {
+      "name": "Evaluation and measurement",
+      "weight": 10,
+      "done": 80,
+      "doneText": "Retrieval ablation, gate calibration, answer metrics, per-question failure report, retry on rate limits, daily batches. Real results on your 209 questions.",
+      "todo": "Five questions still to run, a combined results table, an in-app evaluation page."
+    },
+    {
+      "name": "Security hardening",
+      "weight": 8,
+      "done": 85,
+      "doneText": "Guard hardened (disguised attacks), links and markup blocked in answers, optional bearer token, read-only demo mode, request-size and document-count limits, hardening headers, no content in logs or errors, upload and filename tests, dependency audit in CI, secret scanning, written threat model.",
+      "todo": "Chat history is not screened; the guard is a filter, not a proof; no user accounts. These are listed in the threat model."
+    },
+    {
+      "name": "Frontend (web interface)",
+      "weight": 18,
+      "done": 0,
+      "doneText": "Designed in the blueprint (mockups) only.",
+      "todo": "Chat with citation chips and source viewer, pipeline inspector, knowledge-base manager, evaluation dashboard."
+    },
+    {
+      "name": "Documentation, CI and packaging",
+      "weight": 6,
+      "done": 62,
+      "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow. Threat model.",
+      "todo": "Architecture diagram, final results table, demo script, resume bullets, cleanup."
+    }
   ],
   "results": {
     "title": "Real-model results on your document (209 questions, openai/gpt-oss-120b, free tier)",
     "rows": [
-      ["Batch 1 (53 questions, tuned on)", "96%", "2%", "86%"],
-      ["Batch 2 (52)", "94%", "0%", "100%"],
-      ["Batch 3 (52)", "96%", "0%", "100%"],
-      ["Batch 4 (52; 5 hit the daily limit)", "87% (96% of the 47 answered)", "4%", "100%"]
+      [
+        "Batch 1 (53 questions, tuned on)",
+        "96%",
+        "2%",
+        "86%"
+      ],
+      [
+        "Batch 2 (52)",
+        "94%",
+        "0%",
+        "100%"
+      ],
+      [
+        "Batch 3 (52)",
+        "96%",
+        "0%",
+        "100%"
+      ],
+      [
+        "Batch 4 (52; 5 hit the daily limit)",
+        "87% (96% of the 47 answered)",
+        "4%",
+        "100%"
+      ]
     ],
-    "head": ["Run", "Status correct", "Answerable wrongly refused", "Refusals correct"],
+    "head": [
+      "Run",
+      "Status correct",
+      "Answerable wrongly refused",
+      "Refusals correct"
+    ],
     "note": "About 93% on all 209, about 96% on the 204 that received an answer. Your questions follow your document's wording closely, and I tuned fixes while looking at these results, so real-world accuracy will be somewhat lower."
   },
-  "tests": "247 automated tests, lint clean, CI green on main.",
+  "tests": "347 automated tests (100 of them security tests), lint clean.",
   "next": [
     "Run the 5 leftover batch-4 questions once the daily quota refills.",
     "Combine all four batches into one results table and put it in the README.",
-    "Open a pull request for the eval-hardening branch.",
-    "Day 5: security hardening (injection tests, threat model, upload limits, demo mode).",
+    "Open a pull request for the security work and the evaluation branch.",
     "Days 6 and 7: the web interface.",
     "Day 8: README, demo script, resume bullets, cleanup."
   ],
@@ -60,8 +124,21 @@
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
-    ["5 Dec 2026", "Four real-model batches run on 209 questions; verifier, guard and table-parsing fixes; status report created."],
-    ["4 Dec 2026", "Days 1-4 merged to main; your knowledge document split into corpus and answer key; first real-model runs."],
-    ["3 Dec 2026", "Day 4 complete: grounded answers, verifier, evidence gate, pacing, cache."]
+    [
+      "5 Dec 2026",
+      "Day 5 security: hardened guard, link and markup blocking, token and demo mode, request limits, 100 security tests, dependency audit in CI, threat model."
+    ],
+    [
+      "5 Dec 2026",
+      "Four real-model batches run on 209 questions; verifier, guard and table-parsing fixes; status report created."
+    ],
+    [
+      "4 Dec 2026",
+      "Days 1-4 merged to main; your knowledge document split into corpus and answer key; first real-model runs."
+    ],
+    [
+      "3 Dec 2026",
+      "Day 4 complete: grounded answers, verifier, evidence gate, pacing, cache."
+    ]
   ]
 }

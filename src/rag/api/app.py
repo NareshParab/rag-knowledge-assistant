@@ -1,5 +1,6 @@
 """FastAPI application: knowledge-base management and document upload."""
 
+import hmac
 import json
 import sqlite3
 import threading
@@ -139,12 +140,54 @@ def create_app(
     Emb = Annotated[Embedder, Depends(get_embedder)]
     Rer = Annotated[Reranker | None, Depends(get_reranker)]
 
+    read_only_ok = ("/ask", "/ask/stream", "/search")
+    upload_overhead = 1024 * 1024  # multipart framing around the file
+    token = settings.api_token.get_secret_value()
+
+    def _refuse(status: int, detail: str, headers: dict[str, str] | None = None) -> JSONResponse:
+        return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
+    def _early_refusal(request: Request) -> JSONResponse | None:
+        """Cheap checks that run before any route code or body parsing."""
+        path, method = request.url.path, request.method
+        if token and path != "/api/health":
+            sent = request.headers.get("authorization", "")
+            scheme, _, value = sent.partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                value.strip().encode(), token.encode()
+            ):
+                return _refuse(401, "Authentication required.", {"WWW-Authenticate": "Bearer"})
+        if method in ("POST", "PUT", "PATCH", "DELETE"):
+            if settings.demo_mode and not path.endswith(read_only_ok):
+                return _refuse(403, "This is a read-only demo.")
+            if "chunked" in request.headers.get("transfer-encoding", "").lower():
+                return _refuse(411, "A Content-Length is required.")
+            is_upload = path.endswith("/documents")
+            limit = (
+                settings.max_upload_bytes + upload_overhead
+                if is_upload
+                else settings.max_json_bytes
+            )
+            try:
+                length = int(request.headers.get("content-length", "0") or 0)
+            except ValueError:
+                return _refuse(400, "Invalid Content-Length.")
+            if length > limit:
+                return _refuse(413, "The request is too large.")
+        return None
+
     @app.middleware("http")
-    async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
+    async def guard_and_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = _early_refusal(request) or await call_next(request)
+        h = response.headers
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "no-referrer")
+        h.setdefault("Cache-Control", "no-store")
+        h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if not request.url.path.startswith("/api/docs"):  # the docs page loads its own scripts
+            h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         return response
 
     @app.exception_handler(NotFoundError)
@@ -206,6 +249,14 @@ def create_app(
         if len(data) > settings.max_upload_bytes:
             return JSONResponse({"detail": "The file is too large."}, status_code=413)  # type: ignore[return-value]
         version_id = kb.target_version(conn, kb_id)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM documents WHERE version_id = ?", (version_id,)
+        ).fetchone()[0]
+        if count >= settings.max_documents_per_version:
+            return JSONResponse(  # type: ignore[return-value]
+                {"detail": f"This knowledge base already has {count} documents, the maximum."},
+                status_code=409,
+            )
         result = ingest_document(conn, version_id, file.filename, data, emb, settings)
         if result.status == "INDEXED" and version_id == kb.active_version(conn, kb_id)["id"]:
             kb.refresh_auto_glossary(conn, kb_id)
