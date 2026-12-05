@@ -61,9 +61,9 @@
     {
       "name": "Frontend (web interface)",
       "weight": 18,
-      "done": 0,
-      "doneText": "Designed in the blueprint (mockups) only.",
-      "todo": "Chat with citation chips and source viewer, pipeline inspector, knowledge-base manager, evaluation dashboard."
+      "done": 50,
+      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; 17 tests plus a real-browser run.",
+      "todo": "Pipeline inspector page and evaluation dashboard (Day 7), polish and accessibility pass."
     },
     {
       "name": "Documentation, CI and packaging",
@@ -113,16 +113,20 @@
   "next": [
     "Merge the two open pull requests.",
     "Re-run one batch on the real model to confirm the Day 5 and wrap-up changes did not hurt accuracy.",
-    "Days 6 and 7: the web interface.",
+    "Day 7: pipeline inspector and evaluation dashboard.",
     "Day 8: demo script, resume bullets, architecture diagram, cleanup."
   ],
   "risks": [
     "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
     "Only one document has been tested. A second, independent document would show whether the settings generalise.",
-    "The frontend is the biggest remaining block and is not started.",
+    "The inspector and evaluation pages are still placeholders.",
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "5 Dec 2026",
+      "Day 6: web interface with chat, citations, source viewer and knowledge-base manager, served by the backend."
+    ],
     [
       "5 Dec 2026",
       "Backend wrap-up: status, source viewer and saved-evaluation endpoints, CORS, safe start command, complete config template, results in the README. All 209 questions have now been run."

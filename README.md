@@ -163,7 +163,7 @@ uv sync
 uv run python -m rag
 ```
 
-Open <http://127.0.0.1:8000/api/docs>. The app listens on this computer only; listening on any other
+Open <http://127.0.0.1:8000/> for the web interface (API docs at <http://127.0.0.1:8000/api/docs>). The app listens on this computer only; listening on any other
 address is refused unless `RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored). Copy
 `.env.example` to `.env` to configure it; the file explains every setting. The embedding and reranking
 models (about 100 MB) download on first use.
@@ -171,7 +171,7 @@ models (about 100 MB) download on first use.
 To get real answers, set `RAG_LLM_BASE_URL`, `RAG_LLM_API_KEY` and `RAG_LLM_MODEL` in `.env`
 (Groq's free tier works). Without them search still works and answers are refused with a clear message.
 
-### What the interface will use
+### What the interface uses
 
 | Endpoint | Purpose |
 |---|---|
@@ -186,6 +186,15 @@ Run an evaluation and save it: `uv run python -m rag.evaluation.answers --corpus
 eval/batches/batch_1.jsonl --save my-run` (needs the `RAG_LLM_*` settings).
 
 ## Develop
+
+The interface is React + TypeScript in `web/`. Its built files are committed in `src/rag/web/`, so running the app needs no Node.
+
+```bash
+cd web && npm ci
+npm run dev      # hot reload on :5173, proxies /api to the running server
+npm test         # component and logic tests
+npm run build    # rewrites src/rag/web/ (commit the result)
+```
 
 ```bash
 uv run pytest               # fast tests, no downloads

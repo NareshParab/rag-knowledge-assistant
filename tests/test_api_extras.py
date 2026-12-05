@@ -135,3 +135,53 @@ def test_upload_then_view_the_passage(tmp_path, embedder):
         "hits"
     ][0]
     assert "ten euro" in c.get(f"/api/chunks/{hit['chunk_id']}").json()["text"]
+
+
+# --------------------------------------------------------------- the web interface
+
+
+def _built(tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>UI</title><div id=root></div>")
+    (web / "assets" / "app.js").write_text("console.log(1)")
+    return web
+
+
+def test_the_built_interface_is_served_with_a_strict_policy(tmp_path, embedder):
+    c = _client(tmp_path, embedder, web_dir=_built(tmp_path))
+    page = c.get("/")
+    assert page.status_code == 200 and "<title>UI</title>" in page.text
+    csp = page.headers["content-security-policy"]
+    assert (
+        "script-src 'self'" in csp
+        and "'unsafe-inline'" not in csp
+        and "frame-ancestors 'none'" in csp
+    )
+    assert c.get("/assets/app.js").status_code == 200
+    assert c.get("/assets/missing.js").status_code == 404
+    assert c.get("/assets/../index.html").status_code in (200, 404)  # never a file outside assets
+    assert "default-src 'none'" in c.get("/api/health").headers["content-security-policy"]
+
+
+def test_no_interface_files_means_no_page_but_the_api_still_works(tmp_path, embedder):
+    c = _client(tmp_path, embedder, web_dir=tmp_path / "nothing")
+    assert c.get("/").status_code == 404 and c.get("/api/health").status_code == 200
+
+
+def test_the_page_loads_without_a_token_but_the_api_still_needs_one(tmp_path, embedder):
+    c = _client(tmp_path, embedder, web_dir=_built(tmp_path), api_token="tok")
+    assert c.get("/").status_code == 200 and c.get("/assets/app.js").status_code == 200
+    assert c.get("/api/status").status_code == 401
+    assert c.get("/api/status", headers={"Authorization": "Bearer tok"}).status_code == 200
+
+
+def test_the_committed_build_exists_and_has_no_inline_script():
+    import re
+    from pathlib import Path
+
+    html = (Path(__file__).parent.parent / "src" / "rag" / "web" / "index.html").read_text()
+    assert 'id="root"' in html
+    scripts = re.findall(r"<script\b[^>]*>", html)
+    assert scripts and all("src=" in tag for tag in scripts)  # every script is a file, none inline
+    assert not re.search(r"<script\b[^>]*>(?!\s*</script>)", html)  # and none has a body

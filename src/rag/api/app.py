@@ -10,7 +10,8 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from rag import kb
@@ -26,6 +27,11 @@ from rag.ratelimit import SlidingWindowLimiter
 from rag.rerank import Reranker, make_reranker
 from rag.retrieve import search_kb
 from rag.rewrite import Turn, condense_question
+
+UI_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
 class KbCreate(BaseModel):
@@ -152,7 +158,7 @@ def create_app(
     def _early_refusal(request: Request) -> JSONResponse | None:
         """Cheap checks that run before any route code or body parsing."""
         path, method = request.url.path, request.method
-        if token and path != "/api/health" and method != "OPTIONS":
+        if token and path.startswith("/api/") and path != "/api/health" and method != "OPTIONS":
             sent = request.headers.get("authorization", "")
             scheme, _, value = sent.partition(" ")
             if scheme.lower() != "bearer" or not hmac.compare_digest(
@@ -188,8 +194,13 @@ def create_app(
         h.setdefault("Cache-Control", "no-store")
         h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
         h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        if not request.url.path.startswith("/api/docs"):  # the docs page loads its own scripts
+        path = request.url.path
+        if path.startswith("/api/docs"):
+            pass  # the interactive docs page loads its own scripts
+        elif path.startswith("/api/"):
             h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        else:  # the web interface: only its own files, no inline script, no framing
+            h.setdefault("Content-Security-Policy", UI_CSP)
         return response
 
     origins = [
@@ -489,5 +500,16 @@ def create_app(
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:
         kb.delete_document(conn, document_id)
+
+    # The web interface, when it has been built (see web/). Everything under /api stays the API.
+    index = settings.web_dir / "index.html"
+    if index.is_file():
+        assets = settings.web_dir / "assets"
+        if assets.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+        @app.get("/", include_in_schema=False)
+        def interface() -> FileResponse:
+            return FileResponse(index, media_type="text/html")
 
     return app
