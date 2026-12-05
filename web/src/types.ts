@@ -126,3 +126,52 @@ export interface Conversation {
   updated: number;
   turns: Turn[];
 }
+
+export interface Hit {
+  chunk_id: number;
+  filename: string;
+  section_path: string;
+  text: string;
+  score: number;
+  keyword_rank: number | null;
+  vector_rank: number | null;
+  vector_similarity: number | null;
+  fused_score: number | null;
+  pre_rerank_rank: number | null;
+  rerank_score: number | null;
+}
+
+export interface SearchOut {
+  hits: Hit[];
+  trace: Record<string, unknown>;
+}
+
+export interface EvalSummary {
+  questions?: number;
+  status_accuracy?: number;
+  grounded_correct?: number;
+  false_refusal_rate?: number;
+  correct_abstention?: number;
+  unsupported_claim_rate?: number;
+  citation_precision?: number;
+  latency_p50_ms?: number;
+  latency_p95_ms?: number;
+}
+
+export interface EvalMeta {
+  created?: string;
+  model?: string;
+  questions?: number;
+  note?: string;
+}
+
+export interface EvalRun {
+  name: string;
+  meta: EvalMeta;
+  summary: EvalSummary;
+}
+
+export interface EvalDetail extends EvalRun {
+  by_type?: Record<string, { questions: number; status_accuracy: number }>;
+  wrong?: { id: string; expected: string; actual: string; reason: string }[];
+}

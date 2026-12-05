@@ -61,9 +61,9 @@
     {
       "name": "Frontend (web interface)",
       "weight": 18,
-      "done": 50,
-      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; 17 tests plus a real-browser run.",
-      "todo": "Pipeline inspector page and evaluation dashboard (Day 7), polish and accessibility pass."
+      "done": 90,
+      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (stage-by-stage cards with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 26 tests plus a real-browser run.",
+      "todo": "Final polish and an accessibility pass on small screens."
     },
     {
       "name": "Documentation, CI and packaging",
@@ -113,16 +113,19 @@
   "next": [
     "Merge the two open pull requests.",
     "Re-run one batch on the real model to confirm the Day 5 and wrap-up changes did not hurt accuracy.",
-    "Day 7: pipeline inspector and evaluation dashboard.",
     "Day 8: demo script, resume bullets, architecture diagram, cleanup."
   ],
   "risks": [
     "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
     "Only one document has been tested. A second, independent document would show whether the settings generalise.",
-    "The inspector and evaluation pages are still placeholders.",
+    "The interface has only been checked with a stand-in model, not yet by you on your laptop.",
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "5 Dec 2026",
+      "Day 7: pipeline inspector and evaluation dashboard pages."
+    ],
     [
       "5 Dec 2026",
       "Day 6: web interface with chat, citations, source viewer and knowledge-base manager, served by the backend."

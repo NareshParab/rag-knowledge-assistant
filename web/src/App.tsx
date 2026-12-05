@@ -4,7 +4,8 @@ import { TokenPrompt } from "./components/TokenPrompt";
 import { loadConversations, newConversation, saveConversations } from "./conversations";
 import { Chat } from "./pages/Chat";
 import { Knowledge } from "./pages/Knowledge";
-import { Soon } from "./pages/Soon";
+import { Evaluation } from "./pages/Evaluation";
+import { Inspector } from "./pages/Inspector";
 import type { AppStatus, Conversation, KnowledgeBase } from "./types";
 
 type Page = "chat" | "inspector" | "knowledge" | "evaluation";
@@ -220,17 +221,14 @@ export default function App() {
           <Knowledge kbs={kbs} kb={kb} status={status} onSelect={setKbId} onReload={reload} />
         )}
         {page === "inspector" && (
-          <Soon
-            title="Pipeline inspector"
-            text="Step through every stage of a question: the guard, search, reranking, the evidence gate, the model and the verifier."
+          <Inspector
+            key={kbId ?? 0}
+            kb={kb}
+            lastQuestion={[...(current?.turns ?? [])].reverse().find((t) => t.question)?.question ?? ""}
+            noModel={!status?.model_configured}
           />
         )}
-        {page === "evaluation" && (
-          <Soon
-            title="Evaluation"
-            text="Accuracy, refusal and citation results from the saved real-model runs."
-          />
-        )}
+        {page === "evaluation" && <Evaluation />}
       </div>
     </div>
   );

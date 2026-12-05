@@ -163,7 +163,7 @@ uv sync
 uv run python -m rag
 ```
 
-Open <http://127.0.0.1:8000/> for the web interface (API docs at <http://127.0.0.1:8000/api/docs>). The app listens on this computer only; listening on any other
+Open <http://127.0.0.1:8000/> for the web interface (chat, pipeline inspector, knowledge bases, evaluation dashboard) (API docs at <http://127.0.0.1:8000/api/docs>). The app listens on this computer only; listening on any other
 address is refused unless `RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored). Copy
 `.env.example` to `.env` to configure it; the file explains every setting. The embedding and reranking
 models (about 100 MB) download on first use.

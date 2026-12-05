@@ -2,8 +2,11 @@ import type {
   Answer,
   AppStatus,
   DocumentRow,
+  EvalDetail,
+  EvalRun,
   KnowledgeBase,
   PassageView,
+  SearchOut,
   UploadResult,
 } from "./types";
 
@@ -79,6 +82,14 @@ export const api = {
     if (!r.ok) throw new ApiError(r.status, await detail(r));
     return (await r.json()) as UploadResult;
   },
+  search: (kbId: number, query: string) =>
+    request<SearchOut>(
+      `/api/knowledge-bases/${kbId}/search`,
+      { method: "POST", body: JSON.stringify({ query, top_k: 8, rerank: true }) },
+      true,
+    ),
+  evaluations: () => request<EvalRun[]>("/api/evaluations"),
+  evaluation: (name: string) => request<EvalDetail>(`/api/evaluations/${encodeURIComponent(name)}`),
   chunk: (id: number, context = 1) => request<PassageView>(`/api/chunks/${id}?context=${context}`),
   ask: (kbId: number, question: string, history: { role: string; content: string }[]) =>
     request<Answer>(
