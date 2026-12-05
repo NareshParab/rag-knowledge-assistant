@@ -2,12 +2,14 @@
 
 import hmac
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Iterator
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -150,7 +152,7 @@ def create_app(
     def _early_refusal(request: Request) -> JSONResponse | None:
         """Cheap checks that run before any route code or body parsing."""
         path, method = request.url.path, request.method
-        if token and path != "/api/health":
+        if token and path != "/api/health" and method != "OPTIONS":
             sent = request.headers.get("authorization", "")
             scheme, _, value = sent.partition(" ")
             if scheme.lower() != "bearer" or not hmac.compare_digest(
@@ -189,6 +191,18 @@ def create_app(
         if not request.url.path.startswith("/api/docs"):  # the docs page loads its own scripts
             h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
         return response
+
+    origins = [
+        o.strip() for o in settings.cors_origins.split(",") if o.strip() and o.strip() != "*"
+    ]
+    if origins:  # never "*": the API can change data, so each web address is named explicitly
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=600,
+        )
 
     @app.exception_handler(NotFoundError)
     async def _not_found(_: Request, exc: NotFoundError) -> JSONResponse:
@@ -382,6 +396,95 @@ def create_app(
         kb.get_kb(conn, kb_id)
         kb.set_gate_thresholds(conn, kb_id, body.model_dump(exclude_none=True))
         return {"calibrated": kb.get_gate_thresholds(conn, kb_id)}
+
+    @app.get("/api/status")
+    def status() -> dict:
+        """What the interface needs to know about this installation. No secrets."""
+        llm = app.state.llm
+        return {
+            "version": app.version,
+            "model_configured": llm is not None,
+            "model": getattr(llm, "model_id", None),
+            "embedder": settings.embedder,
+            "embedding_model": settings.embedding_model if settings.embedder != "fake" else "fake",
+            "reranker": settings.reranker,
+            "demo_mode": settings.demo_mode,
+            "auth_required": bool(token),
+            "limits": {
+                "max_upload_bytes": settings.max_upload_bytes,
+                "max_documents_per_version": settings.max_documents_per_version,
+                "ask_per_minute": settings.ask_per_minute,
+                "question_max_chars": 1000,
+            },
+        }
+
+    @app.get("/api/chunks/{chunk_id}")
+    def get_chunk(chunk_id: int, conn: Conn, context: int = 1) -> dict:
+        """One passage with its source, and its neighbours so a viewer can show it in context."""
+        row = conn.execute(
+            "SELECT c.*, d.filename, d.title, d.kind FROM chunks c "
+            "JOIN documents d ON d.id = c.document_id WHERE c.id = ?",
+            (chunk_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Passage not found.")
+        n = max(0, min(context, 3))
+
+        def shape(r: sqlite3.Row) -> dict:
+            return {
+                "chunk_id": r["id"], "ordinal": r["ordinal"], "text": r["text"],
+                "section_path": r["section_path"],
+                "page_start": r["page_start"], "page_end": r["page_end"],
+            }  # fmt: skip
+
+        around = conn.execute(
+            "SELECT * FROM chunks WHERE document_id = ? AND ordinal BETWEEN ? AND ? "
+            "AND id != ? ORDER BY ordinal",
+            (row["document_id"], row["ordinal"] - n, row["ordinal"] + n, chunk_id),
+        ).fetchall()
+        return {
+            **shape(row),
+            "document_id": row["document_id"],
+            "filename": row["filename"],
+            "title": row["title"],
+            "kind": row["kind"],
+            "before": [shape(r) for r in around if r["ordinal"] < row["ordinal"]],
+            "after": [shape(r) for r in around if r["ordinal"] > row["ordinal"]],
+        }
+
+    safe_name = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$")
+
+    def _result_files() -> list:
+        root = settings.results_dir
+        return sorted(root.glob("*.json")) if root.is_dir() else []
+
+    @app.get("/api/evaluations")
+    def list_evaluations() -> list[dict]:
+        """Saved evaluation runs, newest first, with the headline numbers."""
+        out = []
+        for path in _result_files():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            out.append(
+                {
+                    "name": path.stem,
+                    "meta": data.get("meta", {}),
+                    "summary": data.get("summary", {}),
+                }
+            )
+        out.sort(key=lambda r: r["meta"].get("created", ""), reverse=True)
+        return out
+
+    @app.get("/api/evaluations/{name}")
+    def get_evaluation(name: str) -> dict:
+        if not safe_name.match(name):
+            raise NotFoundError("Evaluation not found.")
+        path = settings.results_dir / f"{name}.json"
+        if not path.is_file():
+            raise NotFoundError("Evaluation not found.")
+        return json.loads(path.read_text(encoding="utf-8"))
 
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:

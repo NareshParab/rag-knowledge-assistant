@@ -40,16 +40,16 @@
     {
       "name": "API (web service)",
       "weight": 8,
-      "done": 90,
-      "doneText": "Health, knowledge bases, versions, uploads, search, glossary, ask and streaming ask, gate settings. Optional token, demo mode and request limits.",
-      "todo": "CORS for the frontend dev server (added with the frontend) and a final endpoint review."
+      "done": 95,
+      "doneText": "Health, knowledge bases, versions, uploads, search, glossary, ask and streaming ask, gate settings. Optional token, demo mode and request limits. Status, source-passage viewer, saved evaluations, CORS.",
+      "todo": "A final endpoint review when the interface is built."
     },
     {
       "name": "Evaluation and measurement",
       "weight": 10,
-      "done": 80,
-      "doneText": "Retrieval ablation, gate calibration, answer metrics, per-question failure report, retry on rate limits, daily batches. Real results on your 209 questions.",
-      "todo": "Five questions still to run, a combined results table, an in-app evaluation page."
+      "done": 90,
+      "doneText": "Retrieval ablation, gate calibration, answer metrics, failure reports, retry on rate limits, daily batches, saved results the dashboard can read. All 209 questions run on a real model.",
+      "todo": "An in-app evaluation page (frontend)."
     },
     {
       "name": "Security hardening",
@@ -68,9 +68,9 @@
     {
       "name": "Documentation, CI and packaging",
       "weight": 6,
-      "done": 62,
-      "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow. Threat model.",
-      "todo": "Architecture diagram, final results table, demo script, resume bullets, cleanup."
+      "done": 72,
+      "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow. Threat model. Results table, API overview, complete .env.example, one-command start.",
+      "todo": "Architecture diagram, demo script, resume bullets, cleanup."
     }
   ],
   "results": {
@@ -109,13 +109,12 @@
     ],
     "note": "About 93% on all 209, about 96% on the 204 that received an answer. Your questions follow your document's wording closely, and I tuned fixes while looking at these results, so real-world accuracy will be somewhat lower."
   },
-  "tests": "347 automated tests (100 of them security tests), lint clean.",
+  "tests": "357 automated tests (100+ security tests), lint clean.",
   "next": [
-    "Run the 5 leftover batch-4 questions once the daily quota refills.",
-    "Combine all four batches into one results table and put it in the README.",
-    "Open a pull request for the security work and the evaluation branch.",
+    "Merge the two open pull requests.",
+    "Re-run one batch on the real model to confirm the Day 5 and wrap-up changes did not hurt accuracy.",
     "Days 6 and 7: the web interface.",
-    "Day 8: README, demo script, resume bullets, cleanup."
+    "Day 8: demo script, resume bullets, architecture diagram, cleanup."
   ],
   "risks": [
     "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
@@ -124,6 +123,10 @@
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "5 Dec 2026",
+      "Backend wrap-up: status, source viewer and saved-evaluation endpoints, CORS, safe start command, complete config template, results in the README. All 209 questions have now been run."
+    ],
     [
       "5 Dec 2026",
       "Day 5 security: hardened guard, link and markup blocking, token and demo mode, request limits, 100 security tests, dependency audit in CI, threat model."

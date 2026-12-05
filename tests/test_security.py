@@ -307,8 +307,8 @@ def test_the_source_never_prints_or_logs():
 
     root = Path(__file__).parent.parent / "src" / "rag"
     for path in root.rglob("*.py"):
-        if "evaluation" in path.parts:
-            continue  # the evaluation tools report to a terminal by design
+        if "evaluation" in path.parts or path.name == "__main__.py":
+            continue  # command-line tools report to a terminal by design
         text = path.read_text(encoding="utf-8")
         assert "print(" not in text and "logging." not in text and "getLogger" not in text, path
 
@@ -362,3 +362,15 @@ def test_hostile_file_names_are_neutralised(tmp_path, embedder):
         assert "\x00" not in d["filename"]
     # nothing was written outside the data directory
     assert not list(tmp_path.glob("etc")) and not list(tmp_path.glob("windows"))
+
+
+def test_the_server_refuses_to_listen_on_a_public_address_without_a_token():
+    from rag.__main__ import check_exposure
+    from rag.config import Settings
+
+    open_ = Settings(_env_file=None)
+    guarded = Settings(api_token="tok", _env_file=None)
+    assert check_exposure("127.0.0.1", open_) is None and check_exposure("localhost", open_) is None
+    assert "RAG_API_TOKEN" in check_exposure("0.0.0.0", open_)  # noqa: S104
+    assert check_exposure("0.0.0.0", guarded) is None  # noqa: S104
+    assert check_exposure("0.0.0.0", open_, allow_open=True) is None  # noqa: S104

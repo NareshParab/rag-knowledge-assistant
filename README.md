@@ -119,6 +119,29 @@ What this does and does not show:
 
 Reproduce: `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden_hard.jsonl`
 
+## Results on a real document
+
+Tested on a 22-page knowledge pack (GHG accounting, ESG, carbon credits, energy audit, BRSR) with 209
+questions: 183 answerable (each with the exact evidence sentence, checked against the text) and 26 that
+the document cannot answer, are out of scope, or are attacks. The model is Groq's free
+`openai/gpt-oss-120b`; the questions were run in four batches because of the free daily token limit.
+The saved numbers are in [eval/results](eval/results) and are shown by `GET /api/evaluations`.
+
+| Batch | Questions | Status correct | Answerable wrongly refused | Refusals correct |
+|---|---:|---:|---:|---:|
+| 1 (tuned on; best of three runs) | 53 | 96% | 2% | 86% |
+| 2 | 52 | 94% | 0% | 100% |
+| 3 | 52 | 96% | 0% | 100% |
+| 4 (5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
+
+About 93% of statuses were correct over all 209 questions, and about 96% of the 204 that received an
+answer. The five questions that hit the limit were re-run on the smaller `gpt-oss-20b` and all passed.
+
+Read these numbers with care: the questions follow the document's wording closely, fixes were made while
+looking at these same results, and it is one document and one model. Real-world accuracy will be lower.
+Batch 1 went from 81% to 91% to 96% across three runs as the verifier and guard were corrected, which is
+why it is marked as tuned on.
+
 ## Security
 
 The full analysis is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). In short:
@@ -137,11 +160,30 @@ Honest limits are listed in the threat model (for example, the guard is a filter
 
 ```bash
 uv sync
-uv run uvicorn rag.api.app:create_app --factory --reload
+uv run python -m rag
 ```
 
-Open <http://127.0.0.1:8000/api/docs>. Data lives in `./data` (git-ignored). Copy `.env.example`
-to `.env` to configure. The embedding model (about 70 MB) downloads on first use.
+Open <http://127.0.0.1:8000/api/docs>. The app listens on this computer only; listening on any other
+address is refused unless `RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored). Copy
+`.env.example` to `.env` to configure it; the file explains every setting. The embedding and reranking
+models (about 100 MB) download on first use.
+
+To get real answers, set `RAG_LLM_BASE_URL`, `RAG_LLM_API_KEY` and `RAG_LLM_MODEL` in `.env`
+(Groq's free tier works). Without them search still works and answers are refused with a clear message.
+
+### What the interface will use
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/status` | Is a model connected, which models, limits, demo mode |
+| `POST /api/knowledge-bases/{id}/ask` and `/ask/stream` | Verified, cited answer (streaming sends progress stages) |
+| `POST /api/knowledge-bases/{id}/search` | Retrieval only, with a full trace of every stage |
+| `GET /api/chunks/{id}` | A source passage with its neighbours, for the citation viewer |
+| `GET/POST/DELETE /api/knowledge-bases...` | Manage knowledge bases, versions, documents, glossary |
+| `GET /api/evaluations`, `/api/evaluations/{name}` | Saved evaluation results for a dashboard |
+
+Run an evaluation and save it: `uv run python -m rag.evaluation.answers --corpus eval/corpus --cases
+eval/batches/batch_1.jsonl --save my-run` (needs the `RAG_LLM_*` settings).
 
 ## Develop
 

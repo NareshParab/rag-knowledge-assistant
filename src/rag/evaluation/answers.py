@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import statistics
 import tempfile
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rag import kb
@@ -211,6 +213,24 @@ def _result(cases: list[AnswerCase], results: dict[str, dict]) -> dict:
     return {"summary": summarise(rows), "by_type": by_type, "rows": rows}
 
 
+def saved_result(result: dict, meta: dict) -> dict:
+    """The compact form kept on disk and shown by the dashboard: numbers and failures, no text."""
+    wrong = [
+        {
+            "id": r["id"], "type": r["type"], "expected": r["expected"], "actual": r["actual"],
+            "reason": re.split(r" \| \[", r["detail"])[0][:300],
+        }
+        for r in result["rows"]
+        if not r["status_match"]
+    ]  # fmt: skip
+    return {
+        "meta": meta,
+        "summary": result["summary"],
+        "by_type": result["by_type"],
+        "wrong": wrong,
+    }
+
+
 def _pct(v: float | None) -> str:
     return "n/a" if v is None else f"{v:.0%}"
 
@@ -249,6 +269,8 @@ def main() -> None:
     ap.add_argument("--retry-rounds", type=int, default=0, help="rounds that retry failed calls")
     ap.add_argument("--retry-wait", type=float, default=60.0, help="seconds before each round")
     ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
+    ap.add_argument("--save", help="save the numbers under this name in the results folder")
+    ap.add_argument("--note", default="", help="a short note stored with the saved result")
     ap.add_argument("--json", type=Path, help="also write the full result here")
     args = ap.parse_args()
 
@@ -274,6 +296,20 @@ def main() -> None:
         print(f"\n## Wrong status ({len(bad)})\n")
         for r in bad:
             print(f"- {r['id']} expected {r['expected']}, got {r['actual']}: {r['detail']}")
+        if args.save:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,100}", args.save):
+                raise SystemExit(
+                    "--save takes a plain name: letters, digits, dot, dash, underscore."
+                )
+            meta = {
+                "created": datetime.now(UTC).isoformat(timespec="seconds"),
+                "model": llm.model_id, "corpus": str(args.corpus), "cases": str(args.cases),
+                "questions": len(cases), "note": args.note,
+            }  # fmt: skip
+            out = base.results_dir / f"{args.save}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(saved_result(result, meta), indent=2), encoding="utf-8")
+            print(f"\nSaved to {out}")
         if args.json:
             args.json.write_text(json.dumps(result, indent=2))
         conn.close()

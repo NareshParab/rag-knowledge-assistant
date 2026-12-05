@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # Access. Empty token = open (fine on 127.0.0.1); set one before exposing the app anywhere.
     api_token: SecretStr = SecretStr("")
     demo_mode: bool = False  # read-only: questions and search only, no uploads or changes
+    cors_origins: str = ""  # comma-separated web addresses allowed to call the API; empty = none
+    results_dir: Path = Path("eval/results")  # saved evaluation results the dashboard reads
 
     # Embeddings
     embedder: Literal["fastembed", "fake"] = "fastembed"

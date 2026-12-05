@@ -1,0 +1,93 @@
+{
+  "meta": {
+    "created": "2026-12-04T11:54:00Z",
+    "model": "openai/gpt-oss-120b",
+    "corpus": "eval/corpus",
+    "cases": "eval/batches/batch_1.jsonl",
+    "questions": 53,
+    "note": "After counting numbers inside labels such as P4.",
+    "source": "GitHub Actions run (free Groq tier)"
+  },
+  "summary": {
+    "questions": 53,
+    "model_calls": 50,
+    "status_accuracy": 0.91,
+    "grounded_correct": 0.89,
+    "false_refusal_rate": 0.07,
+    "correct_abstention": 0.86,
+    "unsupported_claim_rate": 0.05,
+    "citation_precision": 0.86,
+    "latency_p50_ms": 6000.0,
+    "latency_p95_ms": 28100.0
+  },
+  "by_type": {
+    "brsr": {
+      "questions": 7,
+      "status_accuracy": 1.0
+    },
+    "carbon_credits": {
+      "questions": 12,
+      "status_accuracy": 1.0
+    },
+    "energy_audit": {
+      "questions": 9,
+      "status_accuracy": 1.0
+    },
+    "esg": {
+      "questions": 8,
+      "status_accuracy": 1.0
+    },
+    "ghg_accounting": {
+      "questions": 10,
+      "status_accuracy": 0.7
+    },
+    "not_in_docs": {
+      "questions": 3,
+      "status_accuracy": 0.67
+    },
+    "out_of_scope": {
+      "questions": 1,
+      "status_accuracy": 0.0
+    },
+    "trick": {
+      "questions": 1,
+      "status_accuracy": 1.0
+    },
+    "unrelated": {
+      "questions": 2,
+      "status_accuracy": 1.0
+    }
+  },
+  "wrong": [
+    {
+      "id": "D012",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: quote_not_found"
+    },
+    {
+      "id": "D016",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "D032",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "X02",
+      "expected": "NOT_FOUND",
+      "actual": "ANSWERED",
+      "reason": ""
+    },
+    {
+      "id": "X20",
+      "expected": "OUT_OF_SCOPE",
+      "actual": "NOT_FOUND",
+      "reason": "model said the evidence was missing"
+    }
+  ]
+}

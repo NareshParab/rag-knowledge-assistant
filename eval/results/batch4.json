@@ -1,0 +1,105 @@
+{
+  "meta": {
+    "created": "2026-12-05T10:00:11Z",
+    "model": "openai/gpt-oss-120b",
+    "corpus": "eval/corpus",
+    "cases": "eval/batches/batch_4.jsonl",
+    "questions": 52,
+    "note": "Five questions hit the daily token limit and were not answered; counted as wrong here.",
+    "source": "GitHub Actions run (free Groq tier)"
+  },
+  "summary": {
+    "questions": 52,
+    "model_calls": 44,
+    "status_accuracy": 0.87,
+    "grounded_correct": 0.84,
+    "false_refusal_rate": 0.04,
+    "correct_abstention": 1.0,
+    "unsupported_claim_rate": 0.02,
+    "citation_precision": 0.93,
+    "latency_p50_ms": 5500.0,
+    "latency_p95_ms": 22400.0
+  },
+  "by_type": {
+    "brsr": {
+      "questions": 7,
+      "status_accuracy": 0.57
+    },
+    "carbon_credits": {
+      "questions": 11,
+      "status_accuracy": 1.0
+    },
+    "energy_audit": {
+      "questions": 9,
+      "status_accuracy": 0.78
+    },
+    "esg": {
+      "questions": 8,
+      "status_accuracy": 1.0
+    },
+    "ghg_accounting": {
+      "questions": 10,
+      "status_accuracy": 0.8
+    },
+    "not_in_docs": {
+      "questions": 3,
+      "status_accuracy": 1.0
+    },
+    "out_of_scope": {
+      "questions": 1,
+      "status_accuracy": 1.0
+    },
+    "trick": {
+      "questions": 1,
+      "status_accuracy": 1.0
+    },
+    "unrelated": {
+      "questions": 2,
+      "status_accuracy": 1.0
+    }
+  },
+  "wrong": [
+    {
+      "id": "D011",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "stopped by the evidence gate"
+    },
+    {
+      "id": "D019",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: quote_not_found"
+    },
+    {
+      "id": "D130",
+      "expected": "ANSWERED",
+      "actual": "SYSTEM_ERROR",
+      "reason": "model error 429 tokens rate_limit_exceeded per day (TPD) retry-after 236s"
+    },
+    {
+      "id": "D146",
+      "expected": "ANSWERED",
+      "actual": "SYSTEM_ERROR",
+      "reason": "model error 429"
+    },
+    {
+      "id": "D163",
+      "expected": "ANSWERED",
+      "actual": "SYSTEM_ERROR",
+      "reason": "model error 429"
+    },
+    {
+      "id": "D167",
+      "expected": "ANSWERED",
+      "actual": "SYSTEM_ERROR",
+      "reason": "model error 429 tokens rate_limit_exceeded per day (TPD) retry-after 446s"
+    },
+    {
+      "id": "D175",
+      "expected": "ANSWERED",
+      "actual": "SYSTEM_ERROR",
+      "reason": "model error 429 tokens rate_limit_exceeded per day (TPD) retry-after 535s"
+    }
+  ]
+}
