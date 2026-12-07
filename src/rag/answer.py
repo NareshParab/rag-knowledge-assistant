@@ -29,7 +29,7 @@ from rag.rewrite import Turn, condense_question
 from rag.status import Status, decide_status
 from rag.verify import RawClaim, verify_claims
 
-PROMPT_VERSION = "answer_v2"
+PROMPT_VERSION = "answer_v3"  # bump whenever prompt, evidence selection or verification change
 MAX_CLAIMS = 8
 SNIPPET_CHARS = 400
 
@@ -257,6 +257,8 @@ def _cache_key(
         reranked,
         settings.answer_top_k,
         settings.answer_max_evidence,
+        settings.answer_evidence_tokens,
+        settings.rerank_depth,
         settings.require_quote,
     )
 
