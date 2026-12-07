@@ -29,7 +29,7 @@ from rag.rewrite import Turn, condense_question
 from rag.status import Status, decide_status
 from rag.verify import RawClaim, verify_claims
 
-PROMPT_VERSION = "answer_v3"  # bump whenever prompt, evidence selection or verification change
+PROMPT_VERSION = "answer_v4"  # bump whenever prompt, evidence selection or verification change
 MAX_CLAIMS = 8
 SNIPPET_CHARS = 400
 
@@ -432,7 +432,9 @@ def answer_events(
         removed_claims=len(removed_reasons), trace=trace,
     )  # fmt: skip
     trace["total_ms"] = round((time.perf_counter() - t0) * 1000, 1)
-    if status is not Status.SYSTEM_ERROR:  # never cache a failure
+    # Never cache a failure, nor an answer from which the verifier removed claims: that result
+    # depends on the verifier, which may be fixed later, and replaying it would hide the fix.
+    if status is not Status.SYSTEM_ERROR and not removed_reasons:
         _store(conn, key, int(version["id"]), ans, settings)
     yield "answer", ans
 

@@ -440,3 +440,12 @@ def test_other_provider_errors_are_not_retried(env):
     llm = FakeLLM([LLMError("bad key", 401, "invalid_api_key"), reply([good_for(env)])])
     a = ask(env, llm)
     assert a.status is Status.SYSTEM_ERROR and len(llm.calls) == 1
+
+
+def test_an_answer_with_removed_claims_is_not_cached(env):
+    bad = {**good_for(env), "quote": "this sentence is not in the document at all"}
+    llm = FakeLLM([reply([good_for(env), bad]), reply([good_for(env)])])
+    first = ask(env, llm)
+    assert first.removed_claims == 1
+    second = ask(env, llm)
+    assert not second.cached and len(llm.calls) == 2
