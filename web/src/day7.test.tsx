@@ -102,3 +102,13 @@ describe("Evaluation", () => {
     expect(await screen.findByText("No saved runs yet")).toBeInTheDocument();
   });
 });
+
+describe("errorHint", () => {
+  it("explains a rate limit and a rejected key in plain words", async () => {
+    const { errorHint } = await import("./components/AnswerView");
+    const base = { status: "SYSTEM_ERROR", text: "", claims: [], citations: [], notice: "", missing: null, removed_claims: 0, cached: false } as never;
+    expect(errorHint({ ...(base as object), trace: { generation: { error_status: 429 } } } as never)).toMatch(/limit/i);
+    expect(errorHint({ ...(base as object), trace: { generation: { error_status: 401 } } } as never)).toMatch(/key/i);
+    expect(errorHint({ ...(base as object), trace: {} } as never)).toBe("");
+  });
+});

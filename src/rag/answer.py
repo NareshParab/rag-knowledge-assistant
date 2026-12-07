@@ -143,13 +143,21 @@ def _escape(text: str) -> str:
 
 
 def select_evidence(hits: list[Hit], max_items: int, token_budget: int) -> list[Evidence]:
-    """Best-first, within an item and a token budget. The first item is always kept."""
+    """Best-first, within an item and a token budget. The first item is always kept.
+
+    The re-ranker only reads the start of a long passage, so it can bury a passage that both
+    keyword and meaning search ranked first. The best hybrid match is therefore always sent too.
+    """
+    ranked = hits[:max_items]
+    anchor = next((h for h in hits if h.pre_rerank_rank == 1), None)
+    if anchor is not None and max_items > 1 and all(h.chunk_id != anchor.chunk_id for h in ranked):
+        ranked = [*ranked[:1], anchor, *ranked[1 : max_items - 1]]
     chosen: list[Evidence] = []
     used = 0
-    for hit in hits[:max_items]:
+    for hit in ranked:
         cost = (len(hit.text) + 120) // 4
         if chosen and used + cost > token_budget:
-            break
+            continue
         chosen.append(Evidence(f"E{len(chosen) + 1}", hit))
         used += cost
     return chosen
@@ -330,12 +338,20 @@ def answer_events(
         raw = ""
         t_llm = time.perf_counter()
         try:
-            for attempts in (1, 2):  # one repair attempt if the JSON is unusable
-                raw = llm.complete(
-                    SYSTEM_PROMPT,
-                    user_msg if attempts == 1 else _repair_message(user_msg, raw),
-                    max_tokens=settings.answer_max_tokens, temperature=0.0, json_mode=True,
-                )  # fmt: skip
+            plain = False  # after a provider "invalid JSON" error, retry without JSON mode
+            for attempts in (1, 2):  # one repair attempt if the reply is unusable
+                try:
+                    raw = llm.complete(
+                        SYSTEM_PROMPT,
+                        user_msg if attempts == 1 or not raw else _repair_message(user_msg, raw),
+                        max_tokens=settings.answer_max_tokens * attempts, temperature=0.0,
+                        json_mode=not plain,
+                    )  # fmt: skip
+                except LLMError as exc:
+                    if attempts == 1 and "json_validate_failed" in exc.reason:
+                        raw, plain = "", True
+                        continue
+                    raise
                 try:
                     parsed = parse_model_output(raw)
                     break

@@ -14,6 +14,17 @@ export function statusLabel(s: Status) {
   return LABELS[s];
 }
 
+/** A plain-language reason when the service failed, taken from the trace (never model text). */
+export function errorHint(answer: Answer): string {
+  const gen = answer.trace?.generation as { error_status?: number | null; error_reason?: string } | undefined;
+  const status = gen?.error_status ?? null;
+  if (status === 429) return "The model's free usage limit was reached. Wait a minute and ask again.";
+  if (status === 401 || status === 403) return "The model rejected the API key. Check RAG_LLM_API_KEY in your .env file.";
+  if (gen?.error_reason?.includes("json_validate_failed"))
+    return "The model's reply could not be read. Please ask again.";
+  return "";
+}
+
 interface Props {
   answer: Answer;
   active: number | null;
@@ -46,7 +57,15 @@ export function AnswerView({ answer, active, onCite, onShowPipeline }: Props) {
           ))}
         </div>
       ) : (
-        <p className="notice">{answer.notice || label.text}</p>
+        <>
+          <p className="notice">{answer.notice || label.text}</p>
+          {answer.status === "SYSTEM_ERROR" && errorHint(answer) && (
+            <p className="notice">{errorHint(answer)}</p>
+          )}
+          {answer.status === "NOT_FOUND" && answer.missing && (
+            <p className="notice">What the documents did not cover: {answer.missing}</p>
+          )}
+        </>
       )}
       {hasClaims && answer.status === "PARTIALLY_SUPPORTED" && (
         <p className="notice">
