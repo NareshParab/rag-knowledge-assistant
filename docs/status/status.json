@@ -21,7 +21,7 @@
       "weight": 12,
       "done": 90,
       "doneText": "Keyword plus meaning search, rank fusion, reranker, abbreviation glossary mined from the documents, follow-up question rewriting. Right passage in the top 3 for 98% of your questions.",
-      "todo": "Retrieval is weakest on paraphrased questions; larger rerankers and multi-query search are untried."
+      "todo": "Retrieval is weakest on paraphrased questions; larger rerankers and multi-query search are untried. Long passages are only partly read by the re-ranker, so the best keyword-and-meaning match is now always sent to the model; chunk size could be tuned further."
     },
     {
       "name": "Answer generation and checking",
@@ -116,12 +116,17 @@
     "Day 8: demo script, resume bullets, architecture diagram, cleanup."
   ],
   "risks": [
+    "Daily model allowance is shared by testing and evaluation, so re-checks wait for it to reset.",
     "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
     "Only one document has been tested. A second, independent document would show whether the settings generalise.",
     "The interface has only been checked with a stand-in model, not yet by you on your laptop.",
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "7 Dec 2026",
+      "First test on the owner's laptop found three real problems (a wrongly refused definition, a provider JSON error, a correct claim rejected by the verifier) and a stale-cache bug. All fixed with tests. Batch 1 on the original document layout: 100%. Batch 2 re-check waits for the daily model allowance."
+    ],
     [
       "7 Dec 2026",
       "Re-ran batches 1 and 2 on the real model after the Day 5 to Day 7 changes: 98% and 96% correct, no wrongly refused answers. Security pass: threat model matched to tests, web-interface row and test added."
