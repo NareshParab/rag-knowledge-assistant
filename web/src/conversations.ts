@@ -1,11 +1,11 @@
 import type { Conversation, Turn } from "./types";
 
-const KEY = "rag.conversations.v1";
+const STORAGE_SLOT = "rag.conversations.v1";
 const MAX_CONVERSATIONS = 30;
 
 export function loadConversations(): Conversation[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(STORAGE_SLOT);
     return raw ? (JSON.parse(raw) as Conversation[]) : [];
   } catch {
     return [];
@@ -23,7 +23,7 @@ export function saveConversations(all: Conversation[]): void {
       ...c,
       turns: c.turns.filter((t) => t.answer || t.error).map(({ stage: _s, ...t }) => t),
     }));
-    localStorage.setItem(KEY, JSON.stringify(clean));
+    localStorage.setItem(STORAGE_SLOT, JSON.stringify(clean));
   } catch {
     /* storage full or blocked: the conversation simply is not remembered */
   }
