@@ -129,17 +129,19 @@ The saved numbers are in [eval/results](eval/results) and are shown by `GET /api
 
 | Batch | Questions | Status correct | Answerable wrongly refused | Refusals correct |
 |---|---:|---:|---:|---:|
-| 1 (tuned on; best of three runs) | 53 | 96% | 2% | 86% |
-| 2 | 52 | 94% | 0% | 100% |
+| 1 (tuned on; latest run) | 53 | 98% | 0% | 86% |
+| 2 (latest run) | 52 | 96% | 0% | 100% |
 | 3 | 52 | 96% | 0% | 100% |
 | 4 (5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
 
 About 93% of statuses were correct over all 209 questions, and about 96% of the 204 that received an
 answer. The five questions that hit the limit were re-run on the smaller `gpt-oss-20b` and all passed.
 
+Batches 1 and 2 were re-run after the security and interface work to check nothing got worse; batches 3 and 4 are from earlier code. Known limits: a question that sounds answerable but is not (for example a penalty the document never states) can still get a related, true but off-target answer, and the strict verifier sometimes drops a correct claim that paraphrases its source, which shows as a partial answer.
+
 Read these numbers with care: the questions follow the document's wording closely, fixes were made while
 looking at these same results, and it is one document and one model. Real-world accuracy will be lower.
-Batch 1 went from 81% to 91% to 96% across three runs as the verifier and guard were corrected, which is
+Batch 1 went from 81% to 91% to 96% to 98% across four runs as the verifier and guard were corrected, which is
 why it is marked as tuned on.
 
 ## Security

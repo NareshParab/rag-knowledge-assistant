@@ -77,14 +77,14 @@
     "title": "Real-model results on your document (209 questions, openai/gpt-oss-120b, free tier)",
     "rows": [
       [
-        "Batch 1 (53 questions, tuned on)",
-        "96%",
-        "2%",
+        "Batch 1 (53 questions, tuned on; latest run)",
+        "98%",
+        "0%",
         "86%"
       ],
       [
-        "Batch 2 (52)",
-        "94%",
+        "Batch 2 (52; latest run)",
+        "96%",
         "0%",
         "100%"
       ],
@@ -112,7 +112,7 @@
   "tests": "357 automated tests (100+ security tests), lint clean.",
   "next": [
     "Merge the two open pull requests.",
-    "Re-run one batch on the real model to confirm the Day 5 and wrap-up changes did not hurt accuracy.",
+    "Run the remaining quota on batches 3 and 4 with the current code (optional).",
     "Day 8: demo script, resume bullets, architecture diagram, cleanup."
   ],
   "risks": [
@@ -122,6 +122,10 @@
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "7 Dec 2026",
+      "Re-ran batches 1 and 2 on the real model after the Day 5 to Day 7 changes: 98% and 96% correct, no wrongly refused answers. Security pass: threat model matched to tests, web-interface row and test added."
+    ],
     [
       "5 Dec 2026",
       "Day 7: pipeline inspector and evaluation dashboard pages."

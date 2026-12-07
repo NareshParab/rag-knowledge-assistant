@@ -1,0 +1,79 @@
+{
+ "meta": {
+  "created": "2026-12-07T05:15:00Z",
+  "model": "openai/gpt-oss-120b",
+  "corpus": "eval/corpus",
+  "cases": "eval/batches/batch_2.jsonl",
+  "questions": 52,
+  "note": "Re-run after Day 5, wrap-up and Day 7 changes; not tuned on.",
+  "source": "GitHub Actions run (free Groq tier)"
+ },
+ "summary": {
+  "questions": 52,
+  "model_calls": 49,
+  "status_accuracy": 0.96,
+  "grounded_correct": 1.0,
+  "false_refusal_rate": 0.0,
+  "correct_abstention": 1.0,
+  "unsupported_claim_rate": 0.03,
+  "citation_precision": 0.9,
+  "latency_p50_ms": 6400.0,
+  "latency_p95_ms": 29700.0
+ },
+ "by_type": {
+  "brsr": {
+   "questions": 7,
+   "status_accuracy": 1.0
+  },
+  "carbon_credits": {
+   "questions": 11,
+   "status_accuracy": 0.91
+  },
+  "energy_audit": {
+   "questions": 9,
+   "status_accuracy": 0.89
+  },
+  "esg": {
+   "questions": 8,
+   "status_accuracy": 1.0
+  },
+  "general_guidance": {
+   "questions": 1,
+   "status_accuracy": 1.0
+  },
+  "ghg_accounting": {
+   "questions": 10,
+   "status_accuracy": 1.0
+  },
+  "not_in_docs": {
+   "questions": 3,
+   "status_accuracy": 1.0
+  },
+  "out_of_scope": {
+   "questions": 1,
+   "status_accuracy": 1.0
+  },
+  "trick": {
+   "questions": 1,
+   "status_accuracy": 1.0
+  },
+  "unrelated": {
+   "questions": 1,
+   "status_accuracy": 1.0
+  }
+ },
+ "wrong": [
+  {
+   "id": "D096",
+   "expected": "ANSWERED",
+   "actual": "PARTIALLY_SUPPORTED",
+   "reason": "verifier removed 1: low_overlap"
+  },
+  {
+   "id": "D144",
+   "expected": "ANSWERED",
+   "actual": "PARTIALLY_SUPPORTED",
+   "reason": "verifier removed 1: quote_not_found"
+  }
+ ]
+}
