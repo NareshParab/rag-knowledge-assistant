@@ -306,3 +306,42 @@ def test_how_much_will_i_save_is_a_calculation_request():
     q = "How much will I save if I replace all my motors? Work it out for 200 motors."
     assert classify_question(q).route is Route.OUT_OF_SCOPE
     assert classify_question("How much energy do motors typically save?").route is Route.ANSWER
+
+
+def test_acronyms_and_codes_count_as_meaningful_words():
+    from rag.verify import _stems
+
+    assert {"gwp", "ch4", "ar5", "sbti"} <= _stems("The GWP of CH4 in AR5, per SBTi")
+
+
+GWP_EVIDENCE = "Seven Kyoto gases. GWP (AR5): CH4 ≈ 28, N2O ≈ 265. India grid ≈ 0.7 tCO2/MWh."
+GWP_QUESTION = "What is the GWP of methane (CH4) in AR5?"
+
+
+def test_a_correct_claim_wrapped_in_extra_words_is_kept_when_its_quote_carries_the_facts():
+    claim = RawClaim(
+        "The Global Warming Potential (GWP) of methane (CH4) in the IPCC AR5 assessment is "
+        "approximately 28.",
+        ["E1"],
+        "GWP (AR5): CH4 ≈ 28",
+    )
+    r = verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION)
+    assert len(r.kept) == 1 and r.removed == []
+
+
+def test_extra_prose_with_no_support_is_still_removed():
+    claim = RawClaim(
+        "Methane is a harmless gas with a long and pleasant history in Indian industry.",
+        ["E1"],
+        "GWP (AR5): CH4 ≈ 28",
+    )
+    assert verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION).removed == [
+        "low_overlap"
+    ]
+
+
+def test_a_number_that_is_not_in_the_source_is_still_removed():
+    claim = RawClaim("The GWP of CH4 in AR5 is approximately 31.", ["E1"], "GWP (AR5): CH4")
+    assert verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION).removed == [
+        "number_not_supported"
+    ]

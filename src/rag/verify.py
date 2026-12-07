@@ -24,6 +24,7 @@ from rag.retrieve_text import STOPWORDS
 MAX_CLAIM_CHARS = 700
 MIN_QUOTE_SEGMENT = 8
 MAX_ANCHORED_WORDS = 8
+MIN_QUOTE_TERMS = 2
 
 _NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -64,12 +65,19 @@ def numbers_in(text: str) -> set[str]:
     return out
 
 
+_TECHNICAL = re.compile(r"\b(?:[A-Z]{2,6}[a-z]?|[A-Za-z]+\d[A-Za-z0-9]*)\b")
+
+
 def _stems(text: str) -> set[str]:
-    return {
+    """Comparable words. Acronyms and codes (GWP, CH4, SBTi) count: in this domain they carry most
+    of the meaning, and they are shorter than the cut-off for ordinary words."""
+    out = {
         w[:5]
         for w in _WORD.findall(text.lower())
         if len(w) >= 4 and w not in STOPWORDS and not w.isdigit()
     }
+    out |= {m.group(0).lower() for m in _TECHNICAL.finditer(text)}
+    return out
 
 
 @dataclass
@@ -168,6 +176,16 @@ def verify_claims(
         # A short claim built around checked numbers and a verified quote ("1 kWh equals 3.6 MJ" for
         # the quote "1 kWh = 3.6 MJ") has little vocabulary to compare, and the numbers anchor it.
         anchored = bool(quote and claim_numbers and len(text.split()) <= MAX_ANCHORED_WORDS)
+        # Or: the verified quote itself carries every number in the claim and at least two of its
+        # key terms ("GWP of methane in AR5 is approximately 28" for "GWP (AR5): CH4 = 28"). The
+        # words around such a claim cannot add a fact: numbers and key terms are all in the quote.
+        if quote and claim_numbers and not anchored:
+            quote_stems = _stems(quote)
+            in_quote = numbers_in(quote)
+            anchored = (
+                all(n.replace(",", "").rstrip(".") in in_quote for n in claim_numbers)
+                and len(claim_stems & quote_stems) >= MIN_QUOTE_TERMS
+            )
         if claim_stems and not anchored:
             evidence_stems = _stems(" ".join(cited))
             needed = min_overlap_quoted if quote else min_overlap
