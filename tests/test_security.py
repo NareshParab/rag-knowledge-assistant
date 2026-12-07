@@ -374,3 +374,25 @@ def test_the_server_refuses_to_listen_on_a_public_address_without_a_token():
     assert "RAG_API_TOKEN" in check_exposure("0.0.0.0", open_)  # noqa: S104
     assert check_exposure("0.0.0.0", guarded) is None  # noqa: S104
     assert check_exposure("0.0.0.0", open_, allow_open=True) is None  # noqa: S104
+
+
+def test_the_interface_source_never_injects_html():
+    """Answers and documents are untrusted text; the page must only ever render them as text."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "web" / "src"
+    bad = (
+        "dangerouslySetInnerHTML",
+        ".innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+    )
+    hits = [
+        f"{p.name}: {word}"
+        for p in src.rglob("*.ts*")
+        if ".test." not in p.name
+        for word in bad
+        if word in p.read_text(encoding="utf-8")
+    ]
+    assert hits == []

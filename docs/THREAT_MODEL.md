@@ -40,8 +40,9 @@ asks questions. It is not hardened for the open internet and says so below.
 | 12 | **A public demo being vandalised** | `RAG_DEMO_MODE=true` allows questions and search only; every change returns 403. | `test_demo_mode_allows_questions_but_no_changes` |
 | 13 | **Running up the model quota** (abuse of the ask endpoint) | Per-client rate limit, token pacing, bounded retries, answer cache. | `test_ask_is_rate_limited_per_client`, `test_pacer_ratelimit.py` |
 | 14 | **Memory exhaustion with large or never-ending request bodies** | Size limit checked from Content-Length; chunked bodies refused. | `test_oversized_json_bodies...`, `test_chunked_bodies...` |
-| 15 | **Browser attacks on the API** (framing, sniffing, caching, script injection) | `X-Frame-Options`, `nosniff`, `Content-Security-Policy: default-src 'none'`, `no-store`, `no-referrer`. No CORS is enabled, so other web pages cannot call it. | `test_responses_carry_hardening_headers` |
+| 15 | **Browser attacks on the API** (framing, sniffing, caching, script injection) | `X-Frame-Options`, `nosniff`, `Content-Security-Policy: default-src 'none'`, `no-store`, `no-referrer`. CORS is off by default; `RAG_CORS_ORIGINS` allows only the origins you name (`*` is ignored). | `test_responses_carry_hardening_headers`, `test_cors_allows_only_the_named_origins`, `test_no_cors_headers_by_default` |
 | 16 | **Vulnerable dependencies** | Locked versions; a CI job audits them against known-vulnerability data on every push. | CI `audit` job |
+| 17 | **Script injection in the web interface** (a document or model answer containing HTML or script that the page would run) | Text is rendered by React as text; the source forbids `dangerouslySetInnerHTML`, and quote highlighting is built from React nodes. The page is served with a policy that allows only its own scripts and styles, no inline script, no framing. The access token lives in `sessionStorage`, which is cleared when the tab closes. | `test_the_built_interface_is_served_with_a_strict_policy`, `test_the_committed_build_exists_and_has_no_inline_script`, `test_the_interface_source_never_injects_html` |
 
 ## What is still open
 
@@ -77,7 +78,7 @@ These are real limits, not footnotes.
 | LLM01 Prompt injection | Rows 1, 2, 3, 5 |
 | LLM02 Sensitive information disclosure | Rows 9, 10, and the open point about the provider |
 | LLM03 Supply chain | Row 16 |
-| LLM05 Improper output handling | Row 4 |
+| LLM05 Improper output handling | Rows 4, 17 |
 | LLM06 Excessive agency | The model has no tools; it can only return text that is then verified |
 | LLM07 System prompt leakage | Row 5 |
 | LLM09 Misinformation | The verifier, the evidence gate and the "not found" status |
