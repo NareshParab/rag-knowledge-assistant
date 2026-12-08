@@ -232,4 +232,4 @@ tests/              376 tests
 
 ## Documents
 
-[Threat model](docs/THREAT_MODEL.md) · [Demo script](docs/DEMO_SCRIPT.md) · [Resume text](docs/RESUME.md)
+[Project guide (PDF, beginner-friendly)](docs/RAG_Project_Guide.pdf) · [Threat model](docs/THREAT_MODEL.md) · [Demo script](docs/DEMO_SCRIPT.md) · [Resume text](docs/RESUME.md)
