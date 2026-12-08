@@ -345,3 +345,26 @@ def test_a_number_that_is_not_in_the_source_is_still_removed():
     assert verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION).removed == [
         "number_not_supported"
     ]
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "If my factory uses 10,000 kWh, how much CO2 does that make?",
+        "Our plant burns 500 litres of diesel a month, how much carbon is that?",
+    ],
+)
+def test_a_users_own_sum_is_a_calculation_request(q):
+    assert classify_question(q).route is Route.OUT_OF_SCOPE
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "How much CO2 does the grid emit per MWh?",
+        "How much do emissions fall under the reduction hierarchy?",
+        "What does the document say about my Scope 2 emissions reporting?",
+    ],
+)
+def test_ordinary_questions_with_how_much_are_still_answered(q):
+    assert classify_question(q).route is Route.ANSWER
