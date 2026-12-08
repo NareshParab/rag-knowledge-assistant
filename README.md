@@ -1,179 +1,175 @@
 # RAG Knowledge Assistant
 
-A free-tier, citation-first web application that answers **only** from the documents you give it,
-shows exactly which passages support each statement, and says "not found" when the documents do not
-contain the answer. Replace the documents and it answers from the new ones, with no model training.
+**Ask questions about your own documents and get answers that prove themselves.** Every statement comes
+with a quote that is checked, word for word, against the source passage. When the documents do not
+contain the answer, the assistant says so instead of guessing. Swap the documents and it answers from
+the new ones, with no model training.
 
-**Status:** under construction. Days 1 to 4 of an 8-day build are done: ingestion, versioned
-knowledge bases, hybrid search, reranking, abbreviations, and grounded, verified answers. The
-answer pipeline is tested end to end with scripted models; it has **not yet been run against a real
-language model** (that needs an API key, see "Real-model evaluation").
+It runs on your own computer, uses only free-tier services, and ships with the things most demos skip:
+a measured evaluation, a security model, and a page that shows what the pipeline did to every question.
 
-## What works today
+| | |
+|---|---|
+| **Answers** | Cited, quote-verified, or an honest "not found" |
+| **Search** | BM25 keywords + vector meaning, fused, then re-ranked by a cross-encoder |
+| **Documents** | PDF, Word, Markdown, text; versioned, replaceable, hard-deletable |
+| **Interface** | Chat with highlighted source quotes, pipeline inspector, knowledge-base manager, evaluation dashboard |
+| **Measured** | 209 real questions on a 22-page document: about 96% correct outcomes on questions it was not tuned on |
+| **Secured** | Prompt-injection guard, verified output, hostile-upload defences, written threat model |
+| **Tested** | 376 Python tests, 27 interface tests, CI with dependency audit and secret scanning |
 
-- **Upload and validate** PDF, DOCX, Markdown and TXT. File type is decided from the content, not the
-  name. Encrypted files, oversized files, decompression bombs and unsafe paths are rejected with a
-  clear reason.
-- **Structure-aware parsing.** PDF headings are inferred from font size, boldness and legal-style
-  numbering ("Article 3: Definitions"); repeated page headers and footers are removed.
-- **Chunking that keeps context.** Chunks never cross a heading, keep their section path and page
-  range, and are verbatim extracted text (never generated), so quotes can be verified later.
-- **Two indexes in one SQLite file.** FTS5 keyword search (BM25, stemming) and `sqlite-vec` vectors.
-- **Versioned knowledge bases.** Build a new version beside the live one, switch atomically, keep the
-  previous version for rollback, hard-delete documents from every index.
-- **Hybrid search.** Keyword (BM25) and vector search, merged with Reciprocal Rank Fusion. Every hit
-  carries its per-stage ranks and scores. User input is reduced to safe terms, so search syntax
-  cannot be injected. A version still being built is never searched.
-- **Reranking.** A small cross-encoder (about 120 MB, CPU) re-scores the best candidates by reading
-  the question and each passage together. Hits keep their first-stage rank, so the effect is visible.
-- **Abbreviations.** The glossary is *mined from the documents themselves* ("Harbour Review Board
-  (HRB)") and rebuilt whenever the data changes; manual entries can add or override. Questions are
-  expanded in both directions (HRB to its full name, and back).
-- **Follow-up questions.** With a language model configured, "and who checks them?" is rewritten
-  into a standalone question before searching. Without one, the question is searched as typed.
-- **A retrieval evaluation tool** that runs vector-only, keyword-only and hybrid side by side:
-  `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden.jsonl`
-- **A small API** for knowledge bases, versions, documents and search (`/api/docs` when running).
+## How it works
 
-The web interface, security hardening and real-model results come next; see the plan below.
-
-### Answering (Day 4)
-
-`POST /api/knowledge-bases/{id}/ask` (and `.../ask/stream` for progress events) runs:
-
-```
-question -> guard -> rewrite follow-ups -> search -> evidence gate -> LLM (cited JSON) -> verifier -> answer
+```mermaid
+flowchart LR
+    Q([Question]) --> G{Guard}
+    G -- "attack or calculation" --> X1([Refused])
+    G --> W[Rewrite follow-ups]
+    W --> S["Hybrid search<br/>BM25 + vectors, fused"]
+    S --> R[Cross-encoder<br/>re-rank]
+    R --> E{Evidence<br/>gate}
+    E -- "weak evidence" --> X2([Not found])
+    E --> L["Language model<br/>cited JSON, one quote per claim"]
+    L --> V{Verifier<br/>no model involved}
+    V --> A([Answer with<br/>checked citations])
+    subgraph Store ["One SQLite file"]
+        D[("FTS5 index<br/>sqlite-vec vectors<br/>versions")]
+    end
+    S -.- D
 ```
 
-- **Guard.** Instructions aimed at the assistant ("ignore your rules", "show your prompt") are
-  blocked; calculation and forecast requests are out of scope. Neither reaches the model.
-- **Evidence gate.** If the best passage is clearly irrelevant, the answer is "not found" and the
-  model is never called. The threshold is calibrated from data (see below), not guessed.
-- **Grounded generation.** The model sees only the labelled evidence (inside a random boundary, with
-  markup escaped) and must return JSON: claims, evidence labels and a verbatim quote each.
-- **Verifier (no model involved).** A claim is kept only if its quote appears word for word in a
-  cited passage, every number in it appears in that passage, and it shares enough wording with it.
-  Everything else is removed and counted. Invented quotes and wrong numbers cannot reach the user.
-- **Status** comes from one pure function: `ANSWERED`, `PARTIALLY_SUPPORTED`, `NOT_FOUND`,
-  `OUT_OF_SCOPE`, `BLOCKED` or `SYSTEM_ERROR`.
-- **Free-tier friendly.** Token pacing under the provider's per-minute cap, bounded waits on 429,
-  an optional fallback model, an answer cache keyed by knowledge-base version (so swapping the
-  documents can never serve old answers), and a per-client rate limit.
-- Answers are verified *before* they are shown, so the model's tokens are not streamed as it writes;
-  progress stages are streamed instead.
+1. **Guard.** Instructions aimed at the assistant ("ignore your rules", "show your prompt"), including
+   disguised ones (look-alike letters, zero-width characters), and requests to calculate or forecast are
+   refused before any search or model call.
+2. **Search.** Keyword search (SQLite FTS5, BM25) and vector search (`sqlite-vec`, BGE embeddings) are
+   merged with Reciprocal Rank Fusion. A glossary mined from the documents expands abbreviations.
+   A cross-encoder then re-reads the question and each candidate together.
+3. **Evidence gate.** If the best passage is clearly irrelevant, the answer is "not found" and the model
+   is never called. The threshold is calibrated from data, not guessed.
+4. **Grounded generation.** The model sees only labelled evidence, inside a random boundary with markup
+   escaped, and must return JSON: claims, evidence labels and a verbatim quote for each.
+5. **Verifier (deterministic, no model).** A claim is kept only if its quote appears word for word in a
+   cited passage, every number in it appears in the source, it carries no links or markup the source
+   lacks, and it shares enough wording with the source. Everything else is removed and counted.
+6. **Status.** One pure function decides `ANSWERED`, `PARTIALLY_SUPPORTED`, `NOT_FOUND`,
+   `OUT_OF_SCOPE`, `BLOCKED` or `SYSTEM_ERROR`.
 
-**Calibrating the gate.** `uv run python -m rag.evaluation.gate ...` sweeps the threshold over
-answerable and unanswerable questions. On the synthetic set, protecting at least 95% of answerable
-questions lets the gate stop about 55% of off-topic or absent questions; the rest must be refused by
-the model and verifier, because "on topic but not answered" questions look like real ones to
-retrieval. Optimising overall balance instead would have wrongly refused 23% of answerable questions,
-so the policy protects answerable questions first. Thresholds depend on the models and documents:
-recalibrate when either changes.
+The model is treated as untrusted. Even if it obeys an injection hidden in a document, the verifier
+removes any claim that is not in the sources, so the worst case is a refusal, not a wrong answer.
 
-**What has and has not been measured.** With a scripted "perfect, honest" model on 57 synthetic
-questions and the real search models, 96% of statuses are right, every off-topic, unanswerable,
-out-of-scope and trick question is refused, and 7% of answerable questions are wrongly refused
-(the two awkwardly worded ones search also struggles with). That checks search, the gate, the
-verifier and the status logic. It says **nothing yet about how a real language model behaves**.
+## Quick start
 
-### Real-model evaluation
-
-Set `RAG_LLM_BASE_URL`, `RAG_LLM_MODEL` and `RAG_LLM_API_KEY` (any OpenAI-compatible API, e.g. Groq's
-free tier), then:
+You need [uv](https://docs.astral.sh/uv/) and Git. Node is not needed: the built interface is committed.
 
 ```bash
-uv run python -m rag.evaluation.answers --corpus eval/sample_corpus --cases eval/sample_answers.jsonl --pause 3
-uv run pytest -m llm      # a small real-model smoke test
-```
-
-Or run the **Answer evaluation (real model)** workflow from the Actions tab after adding a
-`RAG_LLM_API_KEY` repository secret, so the key never leaves GitHub.
-
-
-### Measured so far (synthetic smoke sets: read the caveats)
-
-`eval/` holds two small, **invented** evaluation sets over a fictional rulebook (four short
-documents; the noise-reporting rules deliberately mirror the emissions rules, so search must tell
-near-identical passages apart). Numbers below are from the real models (`bge-small-en-v1.5` and the
-`ms-marco-MiniLM-L-12` reranker) on the 30-question hard set:
-
-| Variant | Right passage ranked 1st | In top 3 | MRR |
-|---|---:|---:|---:|
-| vector only | 0.77 | 0.93 | 0.850 |
-| keyword only | 0.67 | 0.90 | 0.775 |
-| hybrid (keyword + vector) | 0.73 | 0.93 | 0.833 |
-| hybrid + glossary | 0.73 | 0.93 | 0.833 |
-| hybrid + rerank | 0.87 | 0.97 | 0.917 |
-| hybrid + glossary + rerank | 0.90 | 0.97 | 0.933 |
-
-What this does and does not show:
-
-- **The reranker is the clear win** here: it moves the right passage to first place far more often.
-- **Plain hybrid search was not better than vector-only** on this set. Fusion helps most when the
-  two methods fail on different questions; here they mostly fail on the same ones.
-- **The glossary's gain is within noise** (one question at rank 1). It should matter more on real
-  documents that define an abbreviation once and then use only the full name, or the reverse.
-- **These are tiny sets** (30 and 18 questions): one question is about 3 points, and the sets were
-  written alongside the text, so scores are optimistic. They show the pipeline works and what each
-  technique does, not real-world accuracy. Real results need a golden set for real documents.
-
-Reproduce: `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden_hard.jsonl`
-
-## Results on a real document
-
-Tested on a 22-page knowledge pack (GHG accounting, ESG, carbon credits, energy audit, BRSR) with 209
-questions: 183 answerable (each with the exact evidence sentence, checked against the text) and 26 that
-the document cannot answer, are out of scope, or are attacks. The model is Groq's free
-`openai/gpt-oss-120b`; the questions were run in four batches because of the free daily token limit.
-The saved numbers are in [eval/results](eval/results) and are shown by `GET /api/evaluations`.
-
-| Batch | Questions | Status correct | Answerable wrongly refused | Refusals correct |
-|---|---:|---:|---:|---:|
-| 1 (tuned on; latest run) | 53 | 98% | 0% | 86% |
-| 2 (latest run) | 52 | 96% | 0% | 100% |
-| 3 | 52 | 96% | 0% | 100% |
-| 4 (5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
-
-About 93% of statuses were correct over all 209 questions, and about 96% of the 204 that received an
-answer. The five questions that hit the limit were re-run on the smaller `gpt-oss-20b` and all passed.
-
-Batches 1 and 2 were also re-run on the original document with its "Important Questions" pages left in, which is how a real user would upload it and which adds look-alike distractor passages: batch 1 scored 100% and batch 2 (not tuned on) scored 96% with 100% citation precision. Batches 1 and 2 were re-run after the security and interface work to check nothing got worse; batches 3 and 4 are from earlier code. Known limits: a question that sounds answerable but is not (for example a penalty the document never states) can still get a related, true but off-target answer, and the strict verifier sometimes drops a correct claim that paraphrases its source, which shows as a partial answer.
-
-Read these numbers with care: the questions follow the document's wording closely, fixes were made while
-looking at these same results, and it is one document and one model. Real-world accuracy will be lower.
-Batch 1 went from 81% to 91% to 96% to 98% across four runs as the verifier and guard were corrected, which is
-why it is marked as tuned on.
-
-## Security
-
-The full analysis is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). In short:
-
-- A guard refuses attacks on the assistant (including disguised ones) before any search or model call.
-- Documents reach the model only as escaped, quoted data; the model's answer is then checked claim by
-  claim against the sources, and a claim with a link, markup, a wrong number or a made-up quote is removed.
-- Uploads are checked by content, size, structure and name; request bodies are size-limited; there is no
-  logging of questions, documents or model text.
-- Set `RAG_API_TOKEN` to require a bearer token, `RAG_DEMO_MODE=true` for a read-only demo.
-- A dependency audit and a secret scan run in CI. 100 tests cover these defences.
-
-Honest limits are listed in the threat model (for example, the guard is a filter, not a proof).
-
-## Run it
-
-```bash
+git clone https://github.com/NareshParab/rag-knowledge-assistant.git
+cd rag-knowledge-assistant
 uv sync
+cp .env.example .env        # Windows: copy .env.example .env
+```
+
+Open `.env` and set your model (any OpenAI-compatible API; Groq's free tier is the tested option):
+
+```
+RAG_LLM_BASE_URL=https://api.groq.com/openai/v1
+RAG_LLM_API_KEY=your-key-here
+RAG_LLM_MODEL=openai/gpt-oss-120b
+```
+
+```bash
 uv run python -m rag
 ```
 
-Open <http://127.0.0.1:8000/> for the web interface (chat, pipeline inspector, knowledge bases, evaluation dashboard) (API docs at <http://127.0.0.1:8000/api/docs>). The app listens on this computer only; listening on any other
-address is refused unless `RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored). Copy
-`.env.example` to `.env` to configure it; the file explains every setting. The embedding and reranking
-models (about 100 MB) download on first use.
+Open <http://127.0.0.1:8000/>. Create a knowledge base, upload a document, ask a question. The first
+upload downloads about 100 MB of search models. Without a model key, search and uploads still work and
+answers are refused with a clear message.
 
-To get real answers, set `RAG_LLM_BASE_URL`, `RAG_LLM_API_KEY` and `RAG_LLM_MODEL` in `.env`
-(Groq's free tier works). Without them search still works and answers are refused with a clear message.
+The app listens on this computer only; listening on any other address is refused unless
+`RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored).
 
-### What the interface uses
+> **Tip: keep test questions out of the knowledge base.** A document that contains its own question
+> list and answer key fills the index with quiz fragments that look like answers, and retrieval ranks
+> them above the real explanations. Upload the knowledge, keep the questions separate (that is what the
+> evaluation set is for).
+
+## Results
+
+Tested on a 22-page knowledge pack (GHG accounting, ESG, carbon credits, energy audit, BRSR) with
+209 questions: 183 answerable (each with the exact evidence sentence, checked against the text) and 26
+that the document cannot answer, are out of scope, or are attacks. Model: Groq's free
+`openai/gpt-oss-120b`. The questions ran in four batches because of the free daily token limit.
+Saved runs are in [eval/results](eval/results) and shown on the Evaluation page.
+
+| Batch | Questions | Correct outcome | Answerable wrongly refused | Refusals correct |
+|---|---:|---:|---:|---:|
+| 1 (tuned on) | 53 | 100% | 0% | 100% |
+| 2 (not tuned on) | 52 | 96% | 2% | 100% |
+| 3 (earlier code) | 52 | 96% | 0% | 100% |
+| 4 (earlier code; 5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
+
+Batch 2 is the fairest number: the fixes were made while looking at batch 1. Across the four batches
+about 96% of the questions that received an answer had the correct outcome. Citation precision on the
+latest batch 2 run was 100%.
+
+**Read these numbers with care.** The questions follow the document's wording closely, fixes were made
+while looking at these results, and it is one document and one model. Real-world accuracy will be lower.
+Batch 1 went from 81% to 100% across five runs as the verifier, guard and retrieval were corrected, which
+is why it is marked as tuned on.
+
+**What each technique contributed** (on a separate synthetic 30-question set, real models):
+
+| Variant | Right passage ranked 1st | In top 3 |
+|---|---:|---:|
+| vector only | 0.77 | 0.93 |
+| keyword only | 0.67 | 0.90 |
+| hybrid (keyword + vector) | 0.73 | 0.93 |
+| hybrid + glossary + rerank | 0.90 | 0.97 |
+
+The re-ranker is the clear win. Plain hybrid search was not better than vector-only on that set;
+fusion helps most when the two methods fail on different questions.
+
+## Design decisions
+
+- **Verify, do not trust.** The language model proposes; a deterministic verifier disposes. This is why
+  refusals are the failure mode, not invented facts.
+- **Chunks are verbatim extracted text**, never generated, so a quote can always be checked.
+- **One SQLite file** holds keyword index, vector index and versions: nothing to run or pay for.
+- **Versioned knowledge bases.** A new version is built beside the live one and switched atomically, so
+  replacing documents never serves a half-built index or a stale cached answer.
+- **Measure first.** Every change was judged against a real evaluation, and a bug found by hand (for
+  example, a re-ranker that only reads the start of long passages) became a test.
+- **Free-tier honesty.** Token pacing, bounded retries, an answer cache and a per-client rate limit keep
+  it inside provider limits; failures say plainly what happened.
+
+## Security
+
+The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Seventeen threats, each tied to a defence and a test:
+
+- A guard refuses attacks on the assistant, including disguised ones, before any model call.
+- Documents reach the model only as escaped, quoted data; the answer is then checked claim by claim.
+  A claim with a link, markup, a wrong number or a made-up quote is removed.
+- Uploads are checked by content, size, structure and name; request bodies are size-limited; questions,
+  documents and model text are never logged.
+- The interface never injects raw HTML and is served under a strict content-security policy.
+- Optional bearer token (`RAG_API_TOKEN`), read-only demo mode (`RAG_DEMO_MODE=true`), CORS only for
+  named origins. A dependency audit and a secret scan run in CI.
+
+## Known limits
+
+- **One document and one model so far.** A second, independent document would show whether the settings
+  generalise.
+- **The verifier is strict by design.** It sometimes removes a correct claim that rephrases its source
+  (for example, spelling out "kWh" as "kilowatt-hours"); the answer then shows as partial.
+- **Near-miss questions.** A question that sounds answerable but is not (a penalty the document never
+  states) can still get a related, true but off-target answer.
+- **Wording sensitivity.** The model sometimes declines to "explain in simple words" what the document
+  states plainly. Refusing is the safe direction.
+- **The guard is a filter, not a proof.** The protection that does not depend on wording is the
+  verifier. A claim that attaches the wrong number from the same passage is not caught.
+- **No user accounts, no OCR for scanned PDFs.** See the threat model for the rest.
+
+## API
 
 | Endpoint | Purpose |
 |---|---|
@@ -182,21 +178,21 @@ To get real answers, set `RAG_LLM_BASE_URL`, `RAG_LLM_API_KEY` and `RAG_LLM_MODE
 | `POST /api/knowledge-bases/{id}/search` | Retrieval only, with a full trace of every stage |
 | `GET /api/chunks/{id}` | A source passage with its neighbours, for the citation viewer |
 | `GET/POST/DELETE /api/knowledge-bases...` | Manage knowledge bases, versions, documents, glossary |
-| `GET /api/evaluations`, `/api/evaluations/{name}` | Saved evaluation results for a dashboard |
+| `GET /api/evaluations`, `/api/evaluations/{name}` | Saved evaluation results |
 
-Run an evaluation and save it: `uv run python -m rag.evaluation.answers --corpus eval/corpus --cases
-eval/batches/batch_1.jsonl --save my-run` (needs the `RAG_LLM_*` settings).
+Interactive docs at <http://127.0.0.1:8000/api/docs> while it runs.
 
-## Develop
-
-The interface is React + TypeScript in `web/`. Its built files are committed in `src/rag/web/`, so running the app needs no Node.
+## Evaluate it yourself
 
 ```bash
-cd web && npm ci
-npm run dev      # hot reload on :5173, proxies /api to the running server
-npm test         # component and logic tests
-npm run build    # rewrites src/rag/web/ (commit the result)
+uv run python -m rag.evaluation.answers --corpus eval/corpus --cases eval/batches/batch_1.jsonl --save my-run
 ```
+
+Needs the `RAG_LLM_*` settings. The **Answer evaluation (real model)** GitHub workflow does the same
+with the key kept as a repository secret. Retrieval-only evaluation (no model needed):
+`uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden_hard.jsonl`
+
+## Develop
 
 ```bash
 uv run pytest               # fast tests, no downloads
@@ -204,18 +200,23 @@ uv run pytest -m slow       # tests that load the real embedding model
 uv run ruff check . && uv run ruff format --check .
 ```
 
-## Plan
+The interface is React + TypeScript in `web/`; built files are committed in `src/rag/web/`.
 
-| Day | Focus |
-|---|---|
-| 1 | Ingestion, chunking, data model, versioning, CI (done) |
-| 2 | Hybrid retrieval and fusion, evaluation tool (done; real baseline needs real documents) |
-| 3 | Reranker, abbreviation glossary, question rewriting (done) |
-| 4 | Grounded answers, verifier, abstention gate, pacing, cache, progress streaming (done; real-model numbers pending a key) |
-| 5 | Security hardening: threat model, injection tests, token, demo mode, limits (done) |
-| 6-7 | Web interface: chat, citations, pipeline inspector, evaluation dashboard |
-| 8 | Documentation, results, demo |
+```bash
+cd web && npm ci
+npm run dev      # hot reload on :5173, proxies /api to the running server
+npm test         # component and logic tests
+npm run build    # rewrites src/rag/web/ (commit the result; CI checks it is current)
+```
 
-Accuracy targets and the evaluation method are described in the project blueprint
-([docs/blueprint.pdf](docs/blueprint.pdf)). Targets are goals, not results; results will be
-published here once they are measured.
+```
+src/rag/            backend: ingest/, retrieve.py, rerank.py, answer.py, verify.py, guard.py, api/
+web/                React + TypeScript interface
+eval/               corpus, question sets, saved results
+docs/               threat model, demo script, project status
+tests/              376 tests
+```
+
+## Documents
+
+[Threat model](docs/THREAT_MODEL.md) · [Demo script](docs/DEMO_SCRIPT.md) · [Resume text](docs/RESUME.md)
