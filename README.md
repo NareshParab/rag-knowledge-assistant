@@ -18,6 +18,19 @@ a measured evaluation, a security model, and a page that shows what the pipeline
 | **Secured** | Prompt-injection guard, verified output, hostile-upload defences, written threat model |
 | **Tested** | 376 Python tests, 27 interface tests, CI with dependency audit and secret scanning |
 
+## Screenshots
+
+Real screenshots from a laptop run with Groq's free `openai/gpt-oss-120b`, not mock-ups.
+
+![A three-part answer, each claim verified against the document](docs/img/chat-answer.png)
+
+*A multi-part answer. Each sentence carries a citation number, and the badges show it was answered from
+the documents with 3 claims verified.*
+
+![An answer next to its source passage with the quoted text highlighted](docs/img/chat-citation.png)
+
+*Click a citation and the Sources panel shows the original passage with the exact quote highlighted.*
+
 ## How it works
 
 ```mermaid
