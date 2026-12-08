@@ -23,9 +23,10 @@ MAX_RETRY_AFTER_S = 30.0
 class LLMError(Exception):
     """The model call failed. `status_code` is set when the provider answered with one."""
 
-    def __init__(self, message: str, status_code: int | None = None) -> None:
+    def __init__(self, message: str, status_code: int | None = None, reason: str = "") -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.reason = reason  # provider's error code, never the request or reply text
 
 
 class ChatLLM(Protocol):
@@ -40,6 +41,34 @@ class ChatLLM(Protocol):
         temperature: float = 0.0,
         json_mode: bool = False,
     ) -> str: ...
+
+
+def _provider_reason(resp: httpx.Response) -> str:
+    """The provider's error code and, for a 429, which limit was hit. No request content."""
+    try:
+        err = resp.json().get("error") or {}
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(err, dict):
+        return ""
+    parts = [str(err.get(k))[:60] for k in ("type", "code") if err.get(k)]
+    msg = str(err.get("message") or "")
+    if resp.status_code == 429:
+        for key in (
+            "per day",
+            "per minute",
+            "per hour",
+            "per second",
+            "(TPD)",
+            "(TPM)",
+            "(RPD)",
+            "(RPM)",
+        ):
+            if key in msg:
+                parts.append(key)
+    if resp.headers.get("Retry-After"):
+        parts.append(f"retry-after {resp.headers['Retry-After'][:10]}s")
+    return " ".join(parts)
 
 
 def _retry_after(headers: httpx.Headers) -> float:
@@ -121,7 +150,9 @@ class OpenAICompatibleLLM:
                     waited += wait
                     self._sleep(wait)
                     continue
-                raise LLMError("The model provider is rate limiting requests.", 429)
+                raise LLMError(
+                    "The model provider is rate limiting requests.", 429, _provider_reason(resp)
+                )
             if resp.status_code >= 500:
                 if not transient_retried:
                     transient_retried = True
@@ -132,6 +163,7 @@ class OpenAICompatibleLLM:
                 raise LLMError(
                     f"The model provider rejected the request ({resp.status_code}).",
                     resp.status_code,
+                    _provider_reason(resp),
                 )
             try:
                 body = resp.json()

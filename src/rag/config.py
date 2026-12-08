@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024)
     max_docx_uncompressed_bytes: int = 200 * 1024 * 1024
     max_zip_entries: int = 3000
+    max_documents_per_version: int = Field(default=200, ge=1)
+    max_json_bytes: int = Field(default=64 * 1024, ge=1024)  # any request that is not an upload
+
+    # Access. Empty token = open (fine on 127.0.0.1); set one before exposing the app anywhere.
+    api_token: SecretStr = SecretStr("")
+    demo_mode: bool = False  # read-only: questions and search only, no uploads or changes
+    cors_origins: str = ""  # comma-separated web addresses allowed to call the API; empty = none
+    web_dir: Path = Path(__file__).resolve().parent / "web"  # the built interface, if present
+    results_dir: Path = Path("eval/results")  # saved evaluation results the dashboard reads
 
     # Embeddings
     embedder: Literal["fastembed", "fake"] = "fastembed"
@@ -36,9 +45,10 @@ class Settings(BaseSettings):
 
     # Answering
     answer_top_k: int = Field(default=8, ge=1, le=30)
-    answer_max_evidence: int = Field(default=6, ge=1, le=12)
-    answer_evidence_tokens: int = Field(default=2500, ge=200)  # budget for the evidence block
-    answer_max_tokens: int = Field(default=900, ge=100, le=4000)
+    answer_max_evidence: int = Field(default=4, ge=1, le=12)
+    answer_evidence_tokens: int = Field(default=1800, ge=200)  # budget for the evidence block
+    debug_claims: bool = False  # evaluation only: show removed claims (never for live use)
+    answer_max_tokens: int = Field(default=700, ge=100, le=4000)
     require_quote: bool = True
     # Evidence gate thresholds (see rag.gate). These defaults come from `python -m
     # rag.evaluation.gate` on the bundled synthetic set with bge-small-en-v1.5 and

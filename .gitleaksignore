@@ -1,0 +1,2 @@
+# False positive: the name of a browser storage slot ("rag.conversations.v1"), not a credential.
+58e299a46b665803d94161fe56e507d7f6e022c1:web/src/conversations.ts:generic-api-key:3

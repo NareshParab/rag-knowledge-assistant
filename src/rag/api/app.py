@@ -1,13 +1,17 @@
 """FastAPI application: knowledge-base management and document upload."""
 
+import hmac
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Iterator
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from rag import kb
@@ -23,6 +27,11 @@ from rag.ratelimit import SlidingWindowLimiter
 from rag.rerank import Reranker, make_reranker
 from rag.retrieve import search_kb
 from rag.rewrite import Turn, condense_question
+
+UI_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
 class KbCreate(BaseModel):
@@ -139,13 +148,72 @@ def create_app(
     Emb = Annotated[Embedder, Depends(get_embedder)]
     Rer = Annotated[Reranker | None, Depends(get_reranker)]
 
+    read_only_ok = ("/ask", "/ask/stream", "/search")
+    upload_overhead = 1024 * 1024  # multipart framing around the file
+    token = settings.api_token.get_secret_value()
+
+    def _refuse(status: int, detail: str, headers: dict[str, str] | None = None) -> JSONResponse:
+        return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
+    def _early_refusal(request: Request) -> JSONResponse | None:
+        """Cheap checks that run before any route code or body parsing."""
+        path, method = request.url.path, request.method
+        if token and path.startswith("/api/") and path != "/api/health" and method != "OPTIONS":
+            sent = request.headers.get("authorization", "")
+            scheme, _, value = sent.partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                value.strip().encode(), token.encode()
+            ):
+                return _refuse(401, "Authentication required.", {"WWW-Authenticate": "Bearer"})
+        if method in ("POST", "PUT", "PATCH", "DELETE"):
+            if settings.demo_mode and not path.endswith(read_only_ok):
+                return _refuse(403, "This is a read-only demo.")
+            if "chunked" in request.headers.get("transfer-encoding", "").lower():
+                return _refuse(411, "A Content-Length is required.")
+            is_upload = path.endswith("/documents")
+            limit = (
+                settings.max_upload_bytes + upload_overhead
+                if is_upload
+                else settings.max_json_bytes
+            )
+            try:
+                length = int(request.headers.get("content-length", "0") or 0)
+            except ValueError:
+                return _refuse(400, "Invalid Content-Length.")
+            if length > limit:
+                return _refuse(413, "The request is too large.")
+        return None
+
     @app.middleware("http")
-    async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
+    async def guard_and_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        response = _early_refusal(request) or await call_next(request)
+        h = response.headers
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Referrer-Policy", "no-referrer")
+        h.setdefault("Cache-Control", "no-store")
+        h.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        path = request.url.path
+        if path.startswith("/api/docs"):
+            pass  # the interactive docs page loads its own scripts
+        elif path.startswith("/api/"):
+            h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        else:  # the web interface: only its own files, no inline script, no framing
+            h.setdefault("Content-Security-Policy", UI_CSP)
         return response
+
+    origins = [
+        o.strip() for o in settings.cors_origins.split(",") if o.strip() and o.strip() != "*"
+    ]
+    if origins:  # never "*": the API can change data, so each web address is named explicitly
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+            max_age=600,
+        )
 
     @app.exception_handler(NotFoundError)
     async def _not_found(_: Request, exc: NotFoundError) -> JSONResponse:
@@ -206,6 +274,14 @@ def create_app(
         if len(data) > settings.max_upload_bytes:
             return JSONResponse({"detail": "The file is too large."}, status_code=413)  # type: ignore[return-value]
         version_id = kb.target_version(conn, kb_id)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM documents WHERE version_id = ?", (version_id,)
+        ).fetchone()[0]
+        if count >= settings.max_documents_per_version:
+            return JSONResponse(  # type: ignore[return-value]
+                {"detail": f"This knowledge base already has {count} documents, the maximum."},
+                status_code=409,
+            )
         result = ingest_document(conn, version_id, file.filename, data, emb, settings)
         if result.status == "INDEXED" and version_id == kb.active_version(conn, kb_id)["id"]:
             kb.refresh_auto_glossary(conn, kb_id)
@@ -332,8 +408,108 @@ def create_app(
         kb.set_gate_thresholds(conn, kb_id, body.model_dump(exclude_none=True))
         return {"calibrated": kb.get_gate_thresholds(conn, kb_id)}
 
+    @app.get("/api/status")
+    def status() -> dict:
+        """What the interface needs to know about this installation. No secrets."""
+        llm = app.state.llm
+        return {
+            "version": app.version,
+            "model_configured": llm is not None,
+            "model": getattr(llm, "model_id", None),
+            "embedder": settings.embedder,
+            "embedding_model": settings.embedding_model if settings.embedder != "fake" else "fake",
+            "reranker": settings.reranker,
+            "demo_mode": settings.demo_mode,
+            "auth_required": bool(token),
+            "limits": {
+                "max_upload_bytes": settings.max_upload_bytes,
+                "max_documents_per_version": settings.max_documents_per_version,
+                "ask_per_minute": settings.ask_per_minute,
+                "question_max_chars": 1000,
+            },
+        }
+
+    @app.get("/api/chunks/{chunk_id}")
+    def get_chunk(chunk_id: int, conn: Conn, context: int = 1) -> dict:
+        """One passage with its source, and its neighbours so a viewer can show it in context."""
+        row = conn.execute(
+            "SELECT c.*, d.filename, d.title, d.kind FROM chunks c "
+            "JOIN documents d ON d.id = c.document_id WHERE c.id = ?",
+            (chunk_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Passage not found.")
+        n = max(0, min(context, 3))
+
+        def shape(r: sqlite3.Row) -> dict:
+            return {
+                "chunk_id": r["id"], "ordinal": r["ordinal"], "text": r["text"],
+                "section_path": r["section_path"],
+                "page_start": r["page_start"], "page_end": r["page_end"],
+            }  # fmt: skip
+
+        around = conn.execute(
+            "SELECT * FROM chunks WHERE document_id = ? AND ordinal BETWEEN ? AND ? "
+            "AND id != ? ORDER BY ordinal",
+            (row["document_id"], row["ordinal"] - n, row["ordinal"] + n, chunk_id),
+        ).fetchall()
+        return {
+            **shape(row),
+            "document_id": row["document_id"],
+            "filename": row["filename"],
+            "title": row["title"],
+            "kind": row["kind"],
+            "before": [shape(r) for r in around if r["ordinal"] < row["ordinal"]],
+            "after": [shape(r) for r in around if r["ordinal"] > row["ordinal"]],
+        }
+
+    safe_name = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$")
+
+    def _result_files() -> list:
+        root = settings.results_dir
+        return sorted(root.glob("*.json")) if root.is_dir() else []
+
+    @app.get("/api/evaluations")
+    def list_evaluations() -> list[dict]:
+        """Saved evaluation runs, newest first, with the headline numbers."""
+        out = []
+        for path in _result_files():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            out.append(
+                {
+                    "name": path.stem,
+                    "meta": data.get("meta", {}),
+                    "summary": data.get("summary", {}),
+                }
+            )
+        out.sort(key=lambda r: r["meta"].get("created", ""), reverse=True)
+        return out
+
+    @app.get("/api/evaluations/{name}")
+    def get_evaluation(name: str) -> dict:
+        if not safe_name.match(name):
+            raise NotFoundError("Evaluation not found.")
+        path = settings.results_dir / f"{name}.json"
+        if not path.is_file():
+            raise NotFoundError("Evaluation not found.")
+        return json.loads(path.read_text(encoding="utf-8"))
+
     @app.delete("/api/documents/{document_id}", status_code=204)
     def delete_document(document_id: int, conn: Conn) -> None:
         kb.delete_document(conn, document_id)
+
+    # The web interface, when it has been built (see web/). Everything under /api stays the API.
+    index = settings.web_dir / "index.html"
+    if index.is_file():
+        assets = settings.web_dir / "assets"
+        if assets.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets), name="assets")
+
+        @app.get("/", include_in_schema=False)
+        def interface() -> FileResponse:
+            return FileResponse(index, media_type="text/html")
 
     return app

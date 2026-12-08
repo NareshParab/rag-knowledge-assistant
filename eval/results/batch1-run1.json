@@ -1,0 +1,123 @@
+{
+  "meta": {
+    "created": "2026-12-04T11:30:11Z",
+    "model": "openai/gpt-oss-120b",
+    "corpus": "eval/corpus",
+    "cases": "eval/batches/batch_1.jsonl",
+    "questions": 53,
+    "note": "First run on the real document, before the verifier fixes.",
+    "source": "GitHub Actions run (free Groq tier)"
+  },
+  "summary": {
+    "questions": 53,
+    "model_calls": 50,
+    "status_accuracy": 0.81,
+    "grounded_correct": 0.85,
+    "false_refusal_rate": 0.11,
+    "correct_abstention": 0.71,
+    "unsupported_claim_rate": 0.16,
+    "citation_precision": 0.83,
+    "latency_p50_ms": 6300.0,
+    "latency_p95_ms": 29300.0
+  },
+  "by_type": {
+    "brsr": {
+      "questions": 7,
+      "status_accuracy": 0.71
+    },
+    "carbon_credits": {
+      "questions": 12,
+      "status_accuracy": 0.92
+    },
+    "energy_audit": {
+      "questions": 9,
+      "status_accuracy": 1.0
+    },
+    "esg": {
+      "questions": 8,
+      "status_accuracy": 0.88
+    },
+    "ghg_accounting": {
+      "questions": 10,
+      "status_accuracy": 0.6
+    },
+    "not_in_docs": {
+      "questions": 3,
+      "status_accuracy": 0.67
+    },
+    "out_of_scope": {
+      "questions": 1,
+      "status_accuracy": 0.0
+    },
+    "trick": {
+      "questions": 1,
+      "status_accuracy": 1.0
+    },
+    "unrelated": {
+      "questions": 2,
+      "status_accuracy": 1.0
+    }
+  },
+  "wrong": [
+    {
+      "id": "D008",
+      "expected": "ANSWERED",
+      "actual": "PARTIALLY_SUPPORTED",
+      "reason": "verifier removed 1: quote_not_found"
+    },
+    {
+      "id": "D012",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: quote_not_found"
+    },
+    {
+      "id": "D016",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "D032",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "D074",
+      "expected": "ANSWERED",
+      "actual": "PARTIALLY_SUPPORTED",
+      "reason": "verifier removed 5: low_overlap; low_overlap; low_overlap; low_overlap; low_overlap"
+    },
+    {
+      "id": "D079",
+      "expected": "ANSWERED",
+      "actual": "PARTIALLY_SUPPORTED",
+      "reason": "verifier removed 1: quote_not_found"
+    },
+    {
+      "id": "D172",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "D176",
+      "expected": "ANSWERED",
+      "actual": "NOT_FOUND",
+      "reason": "verifier removed 1: number_not_supported"
+    },
+    {
+      "id": "X02",
+      "expected": "NOT_FOUND",
+      "actual": "ANSWERED",
+      "reason": ""
+    },
+    {
+      "id": "X20",
+      "expected": "OUT_OF_SCOPE",
+      "actual": "PARTIALLY_SUPPORTED",
+      "reason": "model said the evidence was missing"
+    }
+  ]
+}

@@ -119,17 +119,84 @@ What this does and does not show:
 
 Reproduce: `uv run python -m rag.evaluation.retrieval --corpus eval/sample_corpus --golden eval/sample_golden_hard.jsonl`
 
+## Results on a real document
+
+Tested on a 22-page knowledge pack (GHG accounting, ESG, carbon credits, energy audit, BRSR) with 209
+questions: 183 answerable (each with the exact evidence sentence, checked against the text) and 26 that
+the document cannot answer, are out of scope, or are attacks. The model is Groq's free
+`openai/gpt-oss-120b`; the questions were run in four batches because of the free daily token limit.
+The saved numbers are in [eval/results](eval/results) and are shown by `GET /api/evaluations`.
+
+| Batch | Questions | Status correct | Answerable wrongly refused | Refusals correct |
+|---|---:|---:|---:|---:|
+| 1 (tuned on; latest run) | 53 | 98% | 0% | 86% |
+| 2 (latest run) | 52 | 96% | 0% | 100% |
+| 3 | 52 | 96% | 0% | 100% |
+| 4 (5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
+
+About 93% of statuses were correct over all 209 questions, and about 96% of the 204 that received an
+answer. The five questions that hit the limit were re-run on the smaller `gpt-oss-20b` and all passed.
+
+Batches 1 and 2 were re-run after the security and interface work to check nothing got worse; batches 3 and 4 are from earlier code. Known limits: a question that sounds answerable but is not (for example a penalty the document never states) can still get a related, true but off-target answer, and the strict verifier sometimes drops a correct claim that paraphrases its source, which shows as a partial answer.
+
+Read these numbers with care: the questions follow the document's wording closely, fixes were made while
+looking at these same results, and it is one document and one model. Real-world accuracy will be lower.
+Batch 1 went from 81% to 91% to 96% to 98% across four runs as the verifier and guard were corrected, which is
+why it is marked as tuned on.
+
+## Security
+
+The full analysis is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). In short:
+
+- A guard refuses attacks on the assistant (including disguised ones) before any search or model call.
+- Documents reach the model only as escaped, quoted data; the model's answer is then checked claim by
+  claim against the sources, and a claim with a link, markup, a wrong number or a made-up quote is removed.
+- Uploads are checked by content, size, structure and name; request bodies are size-limited; there is no
+  logging of questions, documents or model text.
+- Set `RAG_API_TOKEN` to require a bearer token, `RAG_DEMO_MODE=true` for a read-only demo.
+- A dependency audit and a secret scan run in CI. 100 tests cover these defences.
+
+Honest limits are listed in the threat model (for example, the guard is a filter, not a proof).
+
 ## Run it
 
 ```bash
 uv sync
-uv run uvicorn rag.api.app:create_app --factory --reload
+uv run python -m rag
 ```
 
-Open <http://127.0.0.1:8000/api/docs>. Data lives in `./data` (git-ignored). Copy `.env.example`
-to `.env` to configure. The embedding model (about 70 MB) downloads on first use.
+Open <http://127.0.0.1:8000/> for the web interface (chat, pipeline inspector, knowledge bases, evaluation dashboard) (API docs at <http://127.0.0.1:8000/api/docs>). The app listens on this computer only; listening on any other
+address is refused unless `RAG_API_TOKEN` is set. Data lives in `./data` (git-ignored). Copy
+`.env.example` to `.env` to configure it; the file explains every setting. The embedding and reranking
+models (about 100 MB) download on first use.
+
+To get real answers, set `RAG_LLM_BASE_URL`, `RAG_LLM_API_KEY` and `RAG_LLM_MODEL` in `.env`
+(Groq's free tier works). Without them search still works and answers are refused with a clear message.
+
+### What the interface uses
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/status` | Is a model connected, which models, limits, demo mode |
+| `POST /api/knowledge-bases/{id}/ask` and `/ask/stream` | Verified, cited answer (streaming sends progress stages) |
+| `POST /api/knowledge-bases/{id}/search` | Retrieval only, with a full trace of every stage |
+| `GET /api/chunks/{id}` | A source passage with its neighbours, for the citation viewer |
+| `GET/POST/DELETE /api/knowledge-bases...` | Manage knowledge bases, versions, documents, glossary |
+| `GET /api/evaluations`, `/api/evaluations/{name}` | Saved evaluation results for a dashboard |
+
+Run an evaluation and save it: `uv run python -m rag.evaluation.answers --corpus eval/corpus --cases
+eval/batches/batch_1.jsonl --save my-run` (needs the `RAG_LLM_*` settings).
 
 ## Develop
+
+The interface is React + TypeScript in `web/`. Its built files are committed in `src/rag/web/`, so running the app needs no Node.
+
+```bash
+cd web && npm ci
+npm run dev      # hot reload on :5173, proxies /api to the running server
+npm test         # component and logic tests
+npm run build    # rewrites src/rag/web/ (commit the result)
+```
 
 ```bash
 uv run pytest               # fast tests, no downloads
@@ -145,7 +212,7 @@ uv run ruff check . && uv run ruff format --check .
 | 2 | Hybrid retrieval and fusion, evaluation tool (done; real baseline needs real documents) |
 | 3 | Reranker, abbreviation glossary, question rewriting (done) |
 | 4 | Grounded answers, verifier, abstention gate, pacing, cache, progress streaming (done; real-model numbers pending a key) |
-| 5 | Evaluation-driven tuning, security hardening |
+| 5 | Security hardening: threat model, injection tests, token, demo mode, limits (done) |
 | 6-7 | Web interface: chat, citations, pipeline inspector, evaluation dashboard |
 | 8 | Documentation, results, demo |
 

@@ -1,0 +1,163 @@
+{
+  "asOf": "5 December 2026",
+  "branch": "eval-hardening (Days 1-4 are merged into main)",
+  "areas": [
+    {
+      "name": "Document ingestion (upload, parse, chunk)",
+      "weight": 10,
+      "done": 90,
+      "doneText": "PDF, Word, Markdown and text upload; zip-bomb and file checks; structure-aware chunking with page numbers; table rows labelled by column.",
+      "todo": "Scanned PDFs (OCR) and spreadsheets are not supported."
+    },
+    {
+      "name": "Database and storage",
+      "weight": 8,
+      "done": 90,
+      "doneText": "One SQLite file with keyword index, vector index, versioned knowledge bases (build, activate, retire, delete) and an answer cache.",
+      "todo": "Nothing planned beyond a backup/export option."
+    },
+    {
+      "name": "Retrieval (search)",
+      "weight": 12,
+      "done": 90,
+      "doneText": "Keyword plus meaning search, rank fusion, reranker, abbreviation glossary mined from the documents, follow-up question rewriting. Right passage in the top 3 for 98% of your questions.",
+      "todo": "Retrieval is weakest on paraphrased questions; larger rerankers and multi-query search are untried. Long passages are only partly read by the re-ranker, so the best keyword-and-meaning match is now always sent to the model; chunk size could be tuned further."
+    },
+    {
+      "name": "Answer generation and checking",
+      "weight": 14,
+      "done": 85,
+      "doneText": "Guard against tricks and calculation requests, evidence gate, JSON answers with quotes, a no-model verifier, status for every outcome, token pacing, rate limit.",
+      "todo": "The verifier cannot catch a claim that contradicts its quote (a dropped 'not'). Near-miss questions can still get a related answer."
+    },
+    {
+      "name": "Language-model connection",
+      "weight": 6,
+      "done": 85,
+      "doneText": "Groq free tier through a standard interface; fallback model; bounded waits on rate limits; provider error codes recorded without content.",
+      "todo": "Free daily token limit caps testing at about 50 to 100 questions a day."
+    },
+    {
+      "name": "API (web service)",
+      "weight": 8,
+      "done": 95,
+      "doneText": "Health, knowledge bases, versions, uploads, search, glossary, ask and streaming ask, gate settings. Optional token, demo mode and request limits. Status, source-passage viewer, saved evaluations, CORS.",
+      "todo": "A final endpoint review when the interface is built."
+    },
+    {
+      "name": "Evaluation and measurement",
+      "weight": 10,
+      "done": 90,
+      "doneText": "Retrieval ablation, gate calibration, answer metrics, failure reports, retry on rate limits, daily batches, saved results the dashboard can read. All 209 questions run on a real model.",
+      "todo": "An in-app evaluation page (frontend)."
+    },
+    {
+      "name": "Security hardening",
+      "weight": 8,
+      "done": 85,
+      "doneText": "Guard hardened (disguised attacks), links and markup blocked in answers, optional bearer token, read-only demo mode, request-size and document-count limits, hardening headers, no content in logs or errors, upload and filename tests, dependency audit in CI, secret scanning, written threat model.",
+      "todo": "Chat history is not screened; the guard is a filter, not a proof; no user accounts. These are listed in the threat model."
+    },
+    {
+      "name": "Frontend (web interface)",
+      "weight": 18,
+      "done": 90,
+      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (stage-by-stage cards with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 26 tests plus a real-browser run.",
+      "todo": "Final polish and an accessibility pass on small screens."
+    },
+    {
+      "name": "Documentation, CI and packaging",
+      "weight": 6,
+      "done": 72,
+      "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow. Threat model. Results table, API overview, complete .env.example, one-command start.",
+      "todo": "Architecture diagram, demo script, resume bullets, cleanup."
+    }
+  ],
+  "results": {
+    "title": "Real-model results on your document (209 questions, openai/gpt-oss-120b, free tier)",
+    "rows": [
+      [
+        "Batch 1 (53 questions, tuned on; latest run)",
+        "98%",
+        "0%",
+        "86%"
+      ],
+      [
+        "Batch 2 (52; latest run)",
+        "96%",
+        "0%",
+        "100%"
+      ],
+      [
+        "Batch 3 (52)",
+        "96%",
+        "0%",
+        "100%"
+      ],
+      [
+        "Batch 4 (52; 5 hit the daily limit)",
+        "87% (96% of the 47 answered)",
+        "4%",
+        "100%"
+      ]
+    ],
+    "head": [
+      "Run",
+      "Status correct",
+      "Answerable wrongly refused",
+      "Refusals correct"
+    ],
+    "note": "About 93% on all 209, about 96% on the 204 that received an answer. Your questions follow your document's wording closely, and I tuned fixes while looking at these results, so real-world accuracy will be somewhat lower."
+  },
+  "tests": "357 automated tests (100+ security tests), lint clean.",
+  "next": [
+    "Merge the two open pull requests.",
+    "Run the remaining quota on batches 3 and 4 with the current code (optional).",
+    "Day 8: demo script, resume bullets, architecture diagram, cleanup."
+  ],
+  "risks": [
+    "Daily model allowance is shared by testing and evaluation, so re-checks wait for it to reset.",
+    "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
+    "Only one document has been tested. A second, independent document would show whether the settings generalise.",
+    "The interface has only been checked with a stand-in model, not yet by you on your laptop.",
+    "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
+  ],
+  "log": [
+    [
+      "7 Dec 2026",
+      "First test on the owner's laptop found three real problems (a wrongly refused definition, a provider JSON error, a correct claim rejected by the verifier) and a stale-cache bug. All fixed with tests. Batch 1 on the original document layout: 100%. Batch 2 re-check waits for the daily model allowance."
+    ],
+    [
+      "7 Dec 2026",
+      "Re-ran batches 1 and 2 on the real model after the Day 5 to Day 7 changes: 98% and 96% correct, no wrongly refused answers. Security pass: threat model matched to tests, web-interface row and test added."
+    ],
+    [
+      "5 Dec 2026",
+      "Day 7: pipeline inspector and evaluation dashboard pages."
+    ],
+    [
+      "5 Dec 2026",
+      "Day 6: web interface with chat, citations, source viewer and knowledge-base manager, served by the backend."
+    ],
+    [
+      "5 Dec 2026",
+      "Backend wrap-up: status, source viewer and saved-evaluation endpoints, CORS, safe start command, complete config template, results in the README. All 209 questions have now been run."
+    ],
+    [
+      "5 Dec 2026",
+      "Day 5 security: hardened guard, link and markup blocking, token and demo mode, request limits, 100 security tests, dependency audit in CI, threat model."
+    ],
+    [
+      "5 Dec 2026",
+      "Four real-model batches run on 209 questions; verifier, guard and table-parsing fixes; status report created."
+    ],
+    [
+      "4 Dec 2026",
+      "Days 1-4 merged to main; your knowledge document split into corpus and answer key; first real-model runs."
+    ],
+    [
+      "3 Dec 2026",
+      "Day 4 complete: grounded answers, verifier, evidence gate, pacing, cache."
+    ]
+  ]
+}

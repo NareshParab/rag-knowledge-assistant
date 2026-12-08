@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import statistics
 import tempfile
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from rag import kb
@@ -63,6 +65,28 @@ def _chunk_text(conn: sqlite3.Connection, chunk_id: int) -> str:
     return row["text"] if row else ""
 
 
+def _detail(ans: Answer) -> str:
+    """Why an answer ended as it did (error, gate, verifier). Never contains claim text."""
+    t = ans.trace
+    gen = t.get("generation") or {}
+    parts = []
+    if gen.get("error") or gen.get("error_status"):
+        code = gen.get("error") or gen.get("error_status")
+        parts.append(f"model error {code} {gen.get('error_reason', '')}".strip())
+    if gen.get("attempts", 1) and gen.get("attempts", 1) > 1:
+        parts.append(f"{gen['attempts']} attempts")
+    if (t.get("gate") or {}).get("passed") is False:
+        parts.append("stopped by the evidence gate")
+    removed = (t.get("verification") or {}).get("removed") or []
+    if removed:
+        parts.append(f"verifier removed {len(removed)}: {'; '.join(map(str, removed))[:200]}")
+    for reason, claim, quote in (t.get("verification") or {}).get("debug") or []:
+        parts.append(f"[{reason}] claim: {claim[:160]!r} quote: {quote[:120]!r}")
+    if ans.missing:
+        parts.append("model said the evidence was missing")
+    return " | ".join(parts)
+
+
 def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
     """Score one answer. Refusals and grounding are judged by text match, not by a model."""
     refused = ans.status in REFUSALS
@@ -86,6 +110,7 @@ def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
         "latency_ms": ans.trace.get("total_ms"),
         "model_called": "generation" in ans.trace,
         "cached": ans.cached,
+        "detail": _detail(ans),
     }
 
 
@@ -125,17 +150,85 @@ def evaluate_answers(
     settings: Settings,
     cases: list[AnswerCase],
     pause_s: float = 0.0,
+    error_rounds: int = 0,
+    error_wait_s: float = 60.0,
 ) -> dict:
-    rows = []
-    for case in cases:
-        ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
-        rows.append(judge(conn, case, ans))
-        if pause_s and rows[-1]["model_called"]:
-            time.sleep(pause_s)  # stay under a free tier's per-minute limits
+    """Run every case. Cases that fail on the provider's rate limit are retried in later rounds.
+
+    A failed call says nothing about answer quality, so it is retried after a wait rather than
+    scored. A case still failing after the last round is reported as a system error.
+    """
+    results: dict[str, dict] = {}
+    streak = 0
+    todo = list(cases)
+    for rnd in range(error_rounds + 1):
+        if rnd:
+            print(f"retry round {rnd}: {len(todo)} questions after a {error_wait_s:.0f} s wait")
+            time.sleep(error_wait_s)
+        failed = []
+        for case in todo:
+            ans = answer_question(conn, kb_id, embedder, reranker, llm, case.question, settings)
+            row = judge(conn, case, ans)
+            results[case.id] = row
+            print(
+                f"[{len(results)}/{len(cases)}] {case.id} {row['actual']}"
+                f"{' ' + row['detail'] if row['detail'] else ''}",
+                flush=True,
+            )
+            if ans.status is Status.SYSTEM_ERROR:
+                failed.append(case)
+                streak += 1
+                if streak >= 6 and "per day" in row["detail"]:
+                    print(
+                        "Daily quota is used up: stopping; run again after it resets.", flush=True
+                    )
+                    for c in cases:
+                        results.setdefault(c.id, _skipped(c))
+                    return _result(cases, results)
+            else:
+                streak = 0
+            if pause_s and row["model_called"]:
+                time.sleep(pause_s)  # stay under a free tier's per-minute limits
+        todo = failed
+        if not todo:
+            break
+    return _result(cases, results)
+
+
+def _skipped(case: AnswerCase) -> dict:
+    return {
+        "id": case.id, "type": case.type, "expected": case.expected_status.value,
+        "actual": "SYSTEM_ERROR", "status_match": False, "refused": False, "answered": False,
+        "grounded": False, "citations": 0, "good_citations": 0, "claims_kept": 0,
+        "claims_removed": 0, "latency_ms": None, "model_called": False, "cached": False,
+        "detail": "not run",
+    }  # fmt: skip
+
+
+def _result(cases: list[AnswerCase], results: dict[str, dict]) -> dict:
+    rows = [results[c.id] for c in cases if c.id in results]
     by_type = {}
     for t in sorted({c.type for c in cases if c.type}):
         by_type[t] = summarise([r for r in rows if r["type"] == t])
     return {"summary": summarise(rows), "by_type": by_type, "rows": rows}
+
+
+def saved_result(result: dict, meta: dict) -> dict:
+    """The compact form kept on disk and shown by the dashboard: numbers and failures, no text."""
+    wrong = [
+        {
+            "id": r["id"], "type": r["type"], "expected": r["expected"], "actual": r["actual"],
+            "reason": re.split(r" \| \[", r["detail"])[0][:300],
+        }
+        for r in result["rows"]
+        if not r["status_match"]
+    ]  # fmt: skip
+    return {
+        "meta": meta,
+        "summary": result["summary"],
+        "by_type": result["by_type"],
+        "wrong": wrong,
+    }
 
 
 def _pct(v: float | None) -> str:
@@ -173,6 +266,11 @@ def main() -> None:
     ap.add_argument(
         "--pause", type=float, default=0.0, help="seconds to wait after each model call"
     )
+    ap.add_argument("--retry-rounds", type=int, default=0, help="rounds that retry failed calls")
+    ap.add_argument("--retry-wait", type=float, default=60.0, help="seconds before each round")
+    ap.add_argument("--limit", type=int, default=0, help="only the first N questions")
+    ap.add_argument("--save", help="save the numbers under this name in the results folder")
+    ap.add_argument("--note", default="", help="a short note stored with the saved result")
     ap.add_argument("--json", type=Path, help="also write the full result here")
     args = ap.parse_args()
 
@@ -186,10 +284,32 @@ def main() -> None:
         reranker = make_reranker(settings.reranker, settings.rerank_model, settings.models_dir)
         conn, _ = build_index(args.corpus, embedder, settings)
         kb_id = kb.list_kbs(conn)[0]["id"]
+        cases = load_cases(args.cases)
+        if args.limit:
+            cases = cases[: args.limit]
         result = evaluate_answers(
-            conn, kb_id, embedder, reranker, llm, settings, load_cases(args.cases), args.pause
-        )
+            conn, kb_id, embedder, reranker, llm, settings, cases, args.pause,
+            args.retry_rounds, args.retry_wait,
+        )  # fmt: skip
         print(markdown(result))
+        bad = [r for r in result["rows"] if not r["status_match"]]
+        print(f"\n## Wrong status ({len(bad)})\n")
+        for r in bad:
+            print(f"- {r['id']} expected {r['expected']}, got {r['actual']}: {r['detail']}")
+        if args.save:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,100}", args.save):
+                raise SystemExit(
+                    "--save takes a plain name: letters, digits, dot, dash, underscore."
+                )
+            meta = {
+                "created": datetime.now(UTC).isoformat(timespec="seconds"),
+                "model": llm.model_id, "corpus": str(args.corpus), "cases": str(args.cases),
+                "questions": len(cases), "note": args.note,
+            }  # fmt: skip
+            out = base.results_dir / f"{args.save}.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(saved_result(result, meta), indent=2), encoding="utf-8")
+            print(f"\nSaved to {out}")
         if args.json:
             args.json.write_text(json.dumps(result, indent=2))
         conn.close()

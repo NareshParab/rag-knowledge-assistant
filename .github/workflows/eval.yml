@@ -12,6 +12,15 @@ on:
       model:
         description: Model name
         default: openai/gpt-oss-20b
+      corpus:
+        description: Folder of documents to index
+        default: eval/corpus
+      cases:
+        description: Questions file (JSON lines)
+        default: eval/batches/batch_1.jsonl
+      limit:
+        description: Only the first N questions (0 = all)
+        default: "0"
 
 permissions:
   contents: read
@@ -19,7 +28,7 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -36,10 +45,15 @@ jobs:
           RAG_LLM_MODEL: ${{ inputs.model }}
           RAG_LLM_API_KEY: ${{ secrets.RAG_LLM_API_KEY }}
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
+          RAG_DEBUG_CLAIMS: "true"  # show removed claims in this private log
+          RAG_LLM_REASONING_EFFORT: low  # reasoning tokens count against the daily allowance
+          CORPUS: ${{ inputs.corpus }}
+          CASES: ${{ inputs.cases }}
+          LIMIT: ${{ inputs.limit }}
         run: |
           uv run python -m rag.evaluation.answers \
-            --corpus eval/sample_corpus --cases eval/sample_answers.jsonl \
-            --pause 3 --json results.json | tee summary.md
+            --corpus "$CORPUS" --cases "$CASES" --limit "$LIMIT" \
+            --pause 6 --retry-rounds 3 --retry-wait 120 --json results.json | tee summary.md
           { echo '## Answer evaluation'; echo; cat summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

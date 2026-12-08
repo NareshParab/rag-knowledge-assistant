@@ -410,3 +410,42 @@ def test_answer_roundtrips_through_a_dict(env):
     a = ask(env, FakeLLM([reply([good_for(env)])]))
     again = Answer.from_dict(json.loads(json.dumps(a.to_dict())))
     assert again.to_dict() == a.to_dict()
+
+
+def test_the_best_hybrid_match_is_sent_even_when_the_reranker_buries_it():
+    """The reranker reads only the start of a long passage; both searches may rank it first."""
+    hits = [hit(f"passage {i}", cid=i) for i in range(1, 9)]
+    hits[7].pre_rerank_rank = 1  # last after reranking, first before it
+    chosen = select_evidence(hits, 4, 100_000)
+    assert [e.hit.chunk_id for e in chosen] == [1, 8, 2, 3]
+    assert [e.label for e in chosen] == ["E1", "E2", "E3", "E4"]
+
+
+def test_evidence_order_is_unchanged_when_the_best_hybrid_match_is_already_included():
+    hits = [hit(f"passage {i}", cid=i) for i in range(1, 9)]
+    hits[1].pre_rerank_rank = 1
+    assert [e.hit.chunk_id for e in select_evidence(hits, 4, 100_000)] == [1, 2, 3, 4]
+
+
+def test_a_provider_json_error_is_retried_once_without_json_mode(env):
+    llm = FakeLLM(
+        [LLMError("bad request", 400, "invalid_request_error json_validate_failed"),
+         reply([good_for(env)])]
+    )  # fmt: skip
+    a = ask(env, llm)
+    assert a.status is Status.ANSWERED and a.trace["generation"]["attempts"] == 2
+
+
+def test_other_provider_errors_are_not_retried(env):
+    llm = FakeLLM([LLMError("bad key", 401, "invalid_api_key"), reply([good_for(env)])])
+    a = ask(env, llm)
+    assert a.status is Status.SYSTEM_ERROR and len(llm.calls) == 1
+
+
+def test_an_answer_with_removed_claims_is_not_cached(env):
+    bad = {**good_for(env), "quote": "this sentence is not in the document at all"}
+    llm = FakeLLM([reply([good_for(env), bad]), reply([good_for(env)])])
+    first = ask(env, llm)
+    assert first.removed_claims == 1
+    second = ask(env, llm)
+    assert not second.cached and len(llm.calls) == 2

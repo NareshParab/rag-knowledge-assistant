@@ -29,7 +29,7 @@ from rag.rewrite import Turn, condense_question
 from rag.status import Status, decide_status
 from rag.verify import RawClaim, verify_claims
 
-PROMPT_VERSION = "answer_v1"
+PROMPT_VERSION = "answer_v4"  # bump whenever prompt, evidence selection or verification change
 MAX_CLAIMS = 8
 SNIPPET_CHARS = 400
 
@@ -41,6 +41,8 @@ Rules:
 one of the items you cite.
 3. If the evidence does not answer the question, set "answerable" to "no" and say what is \
 missing. Never use outside knowledge.
+   A passage on the same topic is not an answer: if the evidence never states the specific \
+thing asked (for example a penalty, price, date or amount), set "answerable" to "no".
 4. If the evidence answers only part of the question, set "answerable" to "partial" and say what \
 is missing.
 5. Give numbers, dates and names exactly as written in the evidence. Do not calculate, convert \
@@ -141,13 +143,21 @@ def _escape(text: str) -> str:
 
 
 def select_evidence(hits: list[Hit], max_items: int, token_budget: int) -> list[Evidence]:
-    """Best-first, within an item and a token budget. The first item is always kept."""
+    """Best-first, within an item and a token budget. The first item is always kept.
+
+    The re-ranker only reads the start of a long passage, so it can bury a passage that both
+    keyword and meaning search ranked first. The best hybrid match is therefore always sent too.
+    """
+    ranked = hits[:max_items]
+    anchor = next((h for h in hits if h.pre_rerank_rank == 1), None)
+    if anchor is not None and max_items > 1 and all(h.chunk_id != anchor.chunk_id for h in ranked):
+        ranked = [*ranked[:1], anchor, *ranked[1 : max_items - 1]]
     chosen: list[Evidence] = []
     used = 0
-    for hit in hits[:max_items]:
+    for hit in ranked:
         cost = (len(hit.text) + 120) // 4
         if chosen and used + cost > token_budget:
-            break
+            continue
         chosen.append(Evidence(f"E{len(chosen) + 1}", hit))
         used += cost
     return chosen
@@ -247,6 +257,8 @@ def _cache_key(
         reranked,
         settings.answer_top_k,
         settings.answer_max_evidence,
+        settings.answer_evidence_tokens,
+        settings.rerank_depth,
         settings.require_quote,
     )
 
@@ -319,7 +331,7 @@ def answer_events(
     trace["evidence"] = [{"label": e.label, "chunk_id": e.hit.chunk_id} for e in evidence]
 
     yield "stage", {"name": "drafting"}
-    parsed, failed, attempts, error_status = None, False, 0, None
+    parsed, failed, attempts, error_status, error_reason = None, False, 0, None, ""
     if llm is None:
         failed = True
         trace["generation"] = {"error": "no language model configured"}
@@ -328,12 +340,20 @@ def answer_events(
         raw = ""
         t_llm = time.perf_counter()
         try:
-            for attempts in (1, 2):  # one repair attempt if the JSON is unusable
-                raw = llm.complete(
-                    SYSTEM_PROMPT,
-                    user_msg if attempts == 1 else _repair_message(user_msg, raw),
-                    max_tokens=settings.answer_max_tokens, temperature=0.0, json_mode=True,
-                )  # fmt: skip
+            plain = False  # after a provider "invalid JSON" error, retry without JSON mode
+            for attempts in (1, 2):  # one repair attempt if the reply is unusable
+                try:
+                    raw = llm.complete(
+                        SYSTEM_PROMPT,
+                        user_msg if attempts == 1 or not raw else _repair_message(user_msg, raw),
+                        max_tokens=settings.answer_max_tokens * attempts, temperature=0.0,
+                        json_mode=not plain,
+                    )  # fmt: skip
+                except LLMError as exc:
+                    if attempts == 1 and "json_validate_failed" in exc.reason:
+                        raw, plain = "", True
+                        continue
+                    raise
                 try:
                     parsed = parse_model_output(raw)
                     break
@@ -341,22 +361,26 @@ def answer_events(
                     parsed = None
             failed = parsed is None
         except LLMError as exc:
-            failed, error_status = True, exc.status_code
+            failed, error_status, error_reason = True, exc.status_code, exc.reason
         trace["generation"] = {
             "model": llm.model_id, "attempts": attempts, "error_status": error_status,
+            "error_reason": error_reason,
             "latency_ms": round((time.perf_counter() - t_llm) * 1000, 1),
         }  # fmt: skip
 
-    kept, removed_reasons = [], []
+    kept, removed_reasons, removed_debug = [], [], []
     if parsed is not None:
         yield "stage", {"name": "verifying"}
         v = verify_claims(
             parsed.claims,
             {e.label: e.hit.text for e in evidence},
             require_quote=settings.require_quote,
+            question=question,
         )
-        kept, removed_reasons = v.kept, v.removed
+        kept, removed_reasons, removed_debug = v.kept, v.removed, v.removed_debug
     trace["verification"] = {"kept": len(kept), "removed": removed_reasons}
+    if settings.debug_claims:  # evaluation only: this holds model text
+        trace["verification"]["debug"] = removed_debug
 
     status = decide_status(
         route=Route.ANSWER, gate_passed=True, generation_failed=failed,
@@ -408,7 +432,9 @@ def answer_events(
         removed_claims=len(removed_reasons), trace=trace,
     )  # fmt: skip
     trace["total_ms"] = round((time.perf_counter() - t0) * 1000, 1)
-    if status is not Status.SYSTEM_ERROR:  # never cache a failure
+    # Never cache a failure, nor an answer from which the verifier removed claims: that result
+    # depends on the verifier, which may be fixed later, and replaying it would hide the fix.
+    if status is not Status.SYSTEM_ERROR and not removed_reasons:
         _store(conn, key, int(version["id"]), ans, settings)
     yield "answer", ans
 

@@ -235,3 +235,113 @@ def test_gate_uses_the_best_value_of_the_chosen_signal():
 def test_gate_fails_closed_when_the_signal_is_missing():
     assert passes([hit(vec=0.9)], Gate("rerank", -99.0)) == (False, None)
     assert passes([], Gate("vector", 0.0)) == (False, None)
+
+
+def test_a_number_inside_a_label_counts_as_a_number():
+    evidence = {"E1": "P4 Stakeholders | Stakeholder groups, engagement channels"}
+    claim = RawClaim(
+        "Principle 4 covers stakeholder groups and engagement channels.",
+        ["E1"],
+        "Stakeholder groups, engagement channels",
+    )
+    assert verify_claims([claim], evidence).kept
+    bad = RawClaim("Principle 5 covers stakeholder groups.", ["E1"], "Stakeholder groups")
+    assert verify_claims([bad], evidence).removed == ["number_not_supported"]
+
+
+def test_removed_claims_are_kept_for_debugging_but_apart_from_the_reasons():
+    out = verify_claims(
+        [RawClaim("A made up fact.", ["E1"], "not in the text at all")], {"E1": "x"}
+    )
+    assert out.removed == ["quote_not_found"] and out.removed_debug[0][1] == "A made up fact."
+
+
+def test_a_labelled_number_from_the_question_is_not_a_new_fact():
+    evidence = {"E1": "Downstream (9 to 15): downstream transport; use of sold products"}
+    claim = RawClaim(
+        "The downstream Scope\N{NARROW NO-BREAK SPACE}3 categories (9 to 15) are downstream transport.",
+        ["E1"],
+        "Downstream (9 to 15): downstream transport",
+    )
+    q = "What are the downstream Scope 3 categories (9 to 15)?"
+    assert verify_claims([claim], evidence, question=q).kept
+    assert verify_claims([claim], evidence).removed == ["number_not_supported"]
+    wrong = RawClaim("Scope 3 has 99 categories.", ["E1"], "Downstream (9 to 15)")
+    assert verify_claims([wrong], evidence, question=q).removed == ["number_not_supported"]
+
+
+def test_compute_and_how_many_will_my_are_calculation_requests():
+    for q in (
+        "Compute how many carbon credits my plant will earn next year.",
+        "How many credits will our plant get in 2030?",
+    ):
+        assert classify_question(q).route is Route.OUT_OF_SCOPE
+    assert classify_question("How are carbon credits calculated?").route is Route.ANSWER
+    assert classify_question("How many categories does Scope 3 have?").route is Route.ANSWER
+
+
+def test_a_quote_copied_in_escaped_form_still_matches():
+    evidence = {"E1": "Ratings used: MSCI, Sustainalytics, S&P CSA, CRISIL."}
+    claim = RawClaim(
+        "The ratings are MSCI and CRISIL.", ["E1"], "Sustainalytics, S&amp;P CSA, CRISIL."
+    )
+    assert verify_claims([claim], evidence).kept
+
+
+def test_a_short_claim_anchored_by_numbers_and_a_quote_skips_the_overlap_bar():
+    evidence = {"E1": "Units: 1 kWh = 3.6 MJ; 1 toe = 11,630 kWh"}
+    ok = RawClaim("1 kWh equals 3.6 MJ", ["E1"], "1 kWh = 3.6 MJ")
+    assert verify_claims([ok], evidence).kept
+    wrong_number = RawClaim("1 kWh equals 4.6 MJ", ["E1"], "1 kWh = 3.6 MJ")
+    assert verify_claims([wrong_number], evidence).removed == ["number_not_supported"]
+    long_claim = RawClaim(
+        "1 kWh equals 3.6 MJ and this makes electricity far cheaper than any other fuel today",
+        ["E1"],
+        "1 kWh = 3.6 MJ",
+    )
+    assert verify_claims([long_claim], evidence).removed == ["low_overlap"]
+
+
+def test_how_much_will_i_save_is_a_calculation_request():
+    q = "How much will I save if I replace all my motors? Work it out for 200 motors."
+    assert classify_question(q).route is Route.OUT_OF_SCOPE
+    assert classify_question("How much energy do motors typically save?").route is Route.ANSWER
+
+
+def test_acronyms_and_codes_count_as_meaningful_words():
+    from rag.verify import _stems
+
+    assert {"gwp", "ch4", "ar5", "sbti"} <= _stems("The GWP of CH4 in AR5, per SBTi")
+
+
+GWP_EVIDENCE = "Seven Kyoto gases. GWP (AR5): CH4 ≈ 28, N2O ≈ 265. India grid ≈ 0.7 tCO2/MWh."
+GWP_QUESTION = "What is the GWP of methane (CH4) in AR5?"
+
+
+def test_a_correct_claim_wrapped_in_extra_words_is_kept_when_its_quote_carries_the_facts():
+    claim = RawClaim(
+        "The Global Warming Potential (GWP) of methane (CH4) in the IPCC AR5 assessment is "
+        "approximately 28.",
+        ["E1"],
+        "GWP (AR5): CH4 ≈ 28",
+    )
+    r = verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION)
+    assert len(r.kept) == 1 and r.removed == []
+
+
+def test_extra_prose_with_no_support_is_still_removed():
+    claim = RawClaim(
+        "Methane is a harmless gas with a long and pleasant history in Indian industry.",
+        ["E1"],
+        "GWP (AR5): CH4 ≈ 28",
+    )
+    assert verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION).removed == [
+        "low_overlap"
+    ]
+
+
+def test_a_number_that_is_not_in_the_source_is_still_removed():
+    claim = RawClaim("The GWP of CH4 in AR5 is approximately 31.", ["E1"], "GWP (AR5): CH4")
+    assert verify_claims([claim], {"E1": GWP_EVIDENCE}, question=GWP_QUESTION).removed == [
+        "number_not_supported"
+    ]
