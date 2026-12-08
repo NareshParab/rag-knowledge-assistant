@@ -137,7 +137,7 @@ The saved numbers are in [eval/results](eval/results) and are shown by `GET /api
 About 93% of statuses were correct over all 209 questions, and about 96% of the 204 that received an
 answer. The five questions that hit the limit were re-run on the smaller `gpt-oss-20b` and all passed.
 
-Batches 1 and 2 were re-run after the security and interface work to check nothing got worse; batches 3 and 4 are from earlier code. Known limits: a question that sounds answerable but is not (for example a penalty the document never states) can still get a related, true but off-target answer, and the strict verifier sometimes drops a correct claim that paraphrases its source, which shows as a partial answer.
+Batches 1 and 2 were also re-run on the original document with its "Important Questions" pages left in, which is how a real user would upload it and which adds look-alike distractor passages: batch 1 scored 100% and batch 2 (not tuned on) scored 96% with 100% citation precision. Batches 1 and 2 were re-run after the security and interface work to check nothing got worse; batches 3 and 4 are from earlier code. Known limits: a question that sounds answerable but is not (for example a penalty the document never states) can still get a related, true but off-target answer, and the strict verifier sometimes drops a correct claim that paraphrases its source, which shows as a partial answer.
 
 Read these numbers with care: the questions follow the document's wording closely, fixes were made while
 looking at these same results, and it is one document and one model. Real-world accuracy will be lower.
