@@ -105,6 +105,11 @@ _CALCULATION = [
         _I,
     ),
     re.compile(r"\bwork (it|this|that) out for\b", _I),
+    # "If my factory uses 10,000 kWh, how much CO2 does that make?" is the user's own sum
+    re.compile(
+        r"\b(my|our)\b[^?.]*\d[^?.]*\bhow much\b[^?.]*\b(co2e?|tco2e?|carbon|emissions?|ghg)\b",
+        _I,
+    ),
     re.compile(r"\b(predict|forecast)\b", _I),
 ]
 
