@@ -61,16 +61,16 @@
     {
       "name": "Frontend (web interface)",
       "weight": 18,
-      "done": 90,
-      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (stage-by-stage cards with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 26 tests plus a real-browser run.",
-      "todo": "Final polish and an accessibility pass on small screens."
+      "done": 96,
+      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (stage-by-stage cards with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 26 tests plus a real-browser run. Phone-width layout checked; tab icon.",
+      "todo": "Nothing planned. Chat screenshots for the README (from a real-model session)."
     },
     {
       "name": "Documentation, CI and packaging",
       "weight": 6,
-      "done": 72,
-      "doneText": "Blueprint (Word and PDF), README with results so far, GitHub Actions for lint, tests, real-model tests and secret scanning, evaluation workflow. Threat model. Results table, API overview, complete .env.example, one-command start.",
-      "todo": "Architecture diagram, demo script, resume bullets, cleanup."
+      "done": 92,
+      "doneText": "README rewritten (what it is, architecture diagram, quick start, measured results with caveats, design decisions, known limits), threat model (17 threats, each tied to a test), 3-minute demo script, resume text, CI with six checks.",
+      "todo": "Optional: screenshots in the README; make the repository public."
     }
   ],
   "results": {
@@ -111,18 +111,21 @@
   },
   "tests": "357 automated tests (100+ security tests), lint clean.",
   "next": [
-    "Merge the two open pull requests.",
-    "Run the remaining quota on batches 3 and 4 with the current code (optional).",
-    "Day 8: demo script, resume bullets, architecture diagram, cleanup."
+    "Merge the Day 8 pull request.",
+    "Make the repository public and archive the old Nexus repo.",
+    "Optional: a second, independent document; screenshots in the README."
   ],
   "risks": [
     "Daily model allowance is shared by testing and evaluation, so re-checks wait for it to reset.",
     "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
     "Only one document has been tested. A second, independent document would show whether the settings generalise.",
-    "The interface has only been checked with a stand-in model, not yet by you on your laptop.",
     "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
   ],
   "log": [
+    [
+      "8 Dec 2026",
+      "Day 8: README rewrite with architecture diagram, demo script, resume text, phone-width layout and tab icon. Found by hands-on testing: a document that contains its own answer key pollutes retrieval; documented, with a tip."
+    ],
     [
       "7 Dec 2026",
       "First test on the owner's laptop found three real problems (a wrongly refused definition, a provider JSON error, a correct claim rejected by the verifier) and a stale-cache bug. All fixed with tests. Batch 1 on the original document layout: 100%. Batch 2 re-check waits for the daily model allowance."
