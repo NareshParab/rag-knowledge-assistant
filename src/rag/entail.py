@@ -186,6 +186,7 @@ def check_claims(
     *,
     contradiction_max: float,
     entailment_min: float,
+    debug: bool = False,
 ) -> tuple[list[VerifiedClaim], list[str], list[dict]]:
     """Return (kept, removal reasons, per-claim scores). Scores hold numbers only, never text."""
     kept: list[VerifiedClaim] = []
@@ -213,6 +214,8 @@ def check_claims(
                 "second_entailment": round(second[1], 3) if second else None,
             }
         )
+        if debug:  # evaluation only: this holds claim and source text
+            detail[-1]["claim"], detail[-1]["premise"] = c.text, premise
         if verdict == "ok":
             kept.append(c)
         else:

@@ -388,7 +388,7 @@ def answer_events(
             kept, dropped, ent_detail = check_claims(
                 entailer, kept, {e.label: e.hit.text for e in evidence},
                 contradiction_max=settings.entailment_contradiction_max,
-                entailment_min=settings.entailment_min,
+                entailment_min=settings.entailment_min, debug=settings.debug_claims,
             )  # fmt: skip
             removed_reasons = removed_reasons + dropped
             trace["entailment"] = {

@@ -24,6 +24,9 @@ on:
       entailment:
         description: Support check after the verifier (onnx = on, off = verifier only)
         default: onnx
+      entailment_min:
+        description: Reject a claim when entailment is below this (0 = only reject contradictions)
+        default: "0.3"
 
 permissions:
   contents: read
@@ -51,6 +54,7 @@ jobs:
           RAG_DEBUG_CLAIMS: "true"  # show removed claims in this private log
           RAG_LLM_REASONING_EFFORT: low  # reasoning tokens count against the daily allowance
           RAG_ENTAILMENT: ${{ inputs.entailment }}
+          RAG_ENTAILMENT_MIN: ${{ inputs.entailment_min }}
           CORPUS: ${{ inputs.corpus }}
           CASES: ${{ inputs.cases }}
           LIMIT: ${{ inputs.limit }}
