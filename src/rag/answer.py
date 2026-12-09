@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from rag import cache, kb
 from rag.config import Settings
 from rag.embed import Embedder
+from rag.entail import check_claims, get_entailer
 from rag.gate import Gate, passes
 from rag.guard import Route, classify_question
 from rag.llm import ChatLLM, LLMError
@@ -29,7 +30,7 @@ from rag.rewrite import Turn, condense_question
 from rag.status import Status, decide_status
 from rag.verify import RawClaim, verify_claims
 
-PROMPT_VERSION = "answer_v4"  # bump whenever prompt, evidence selection or verification change
+PROMPT_VERSION = "answer_v5"  # bump whenever prompt, evidence selection or verification change
 MAX_CLAIMS = 8
 SNIPPET_CHARS = 400
 
@@ -260,6 +261,9 @@ def _cache_key(
         settings.answer_evidence_tokens,
         settings.rerank_depth,
         settings.require_quote,
+        settings.entailment,
+        settings.entailment_min,
+        settings.entailment_contradiction_max,
     )
 
 
@@ -378,6 +382,19 @@ def answer_events(
             question=question,
         )
         kept, removed_reasons, removed_debug = v.kept, v.removed, v.removed_debug
+        entailer = get_entailer(settings) if kept else None
+        if entailer is not None:
+            t_ent = time.perf_counter()
+            kept, dropped, ent_detail = check_claims(
+                entailer, kept, {e.label: e.hit.text for e in evidence},
+                contradiction_max=settings.entailment_contradiction_max,
+                entailment_min=settings.entailment_min, debug=settings.debug_claims,
+            )  # fmt: skip
+            removed_reasons = removed_reasons + dropped
+            trace["entailment"] = {
+                "model": entailer.model_id, "claims": ent_detail,
+                "latency_ms": round((time.perf_counter() - t_ent) * 1000, 1),
+            }  # fmt: skip
     trace["verification"] = {"kept": len(kept), "removed": removed_reasons}
     if settings.debug_claims:  # evaluation only: this holds model text
         trace["verification"]["debug"] = removed_debug

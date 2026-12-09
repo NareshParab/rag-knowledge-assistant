@@ -10,9 +10,15 @@ from rag.db import open_db
 from rag.embed import FakeEmbedder
 
 
+@pytest.fixture(autouse=True)
+def _no_model_downloads(monkeypatch):
+    """Fast tests do not run the entailment check unless they ask for it (fake) or the real one (slow)."""
+    monkeypatch.setenv("RAG_ENTAILMENT", "off")
+
+
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(data_dir=tmp_path / "data", embedder="fake", _env_file=None)
+    return Settings(data_dir=tmp_path / "data", embedder="fake", entailment="off", _env_file=None)
 
 
 @pytest.fixture

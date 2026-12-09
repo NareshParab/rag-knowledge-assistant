@@ -28,7 +28,7 @@ asks questions. It is not hardened for the open internet and says so below.
 |---|---|---|---|
 | 1 | Prompt injection in a **question** ("ignore your rules", "print your prompt", disguised with look-alike letters, zero-width characters, spaced letters) | A guard refuses these before search or any model call. It undoes the common disguises first. | `test_security.py` (40 attacks, 30 ordinary questions that must not be blocked) |
 | 2 | Prompt injection in a **document** (planted instructions, fake closing tags) | Documents reach the model only as escaped quoted data inside a random boundary the author cannot guess. The model is told evidence is data. | `test_text_inside_documents_cannot_close_the_evidence_block` |
-| 3 | A model that obeys an injection and **states something unsupported** | The verifier removes any claim whose quote is not verbatim in a cited source, whose numbers are not in the source, or that does not overlap it. | `test_a_model_that_obeys_an_injection_cannot_state_unsupported_things` |
+| 3 | A model that obeys an injection and **states something unsupported** | The verifier removes any claim whose quote is not verbatim in a cited source, whose numbers are not in the source, or that does not overlap it. Then an entailment check removes any claim its cited sentence contradicts. | `test_a_model_that_obeys_an_injection_cannot_state_unsupported_things` |
 | 4 | **Data smuggled out through the answer** (a markdown image or link that leaks text when rendered) | A claim may not contain markup or links, except a link its own source contains. | `test_a_claim_cannot_smuggle_links_or_markup` |
 | 5 | **Making the model reveal its instructions** | The guard blocks the request; the verifier removes any claim that is not in the sources. | `test_attacks_aimed_at_the_assistant_are_blocked` |
 | 6 | **Hostile uploads**: decompression bombs, zip-slip paths, wrong type disguised by the name, binary text, huge files | Type decided from content, ratio and size checks, path checks, 25 MB cap, 200 documents per knowledge base, body-size check before parsing. | `test_validate.py`, `test_security.py` (uploads) |
@@ -52,7 +52,14 @@ These are real limits, not footnotes.
   that does not depend on wording is the verifier and the structured prompt (rows 2 to 4).
 - **A document can still say something false and be believed.** The verifier checks that an answer
   is *in the source*, not that the source is *true*. Treat uploads as trusted input from the owner.
-- **A claim that contradicts its quote** (a dropped "not") is not caught.
+- **A claim that contradicts its quote** (a dropped "not", a flipped meaning) is caught by the
+  entailment check, a small NLI model run after the verifier in contradiction-only mode. On a
+  synthetic test it stopped 76 to 100% of meaning-flipped claims and kept 97% of true ones
+  (`eval/entailment-mutation.json`). It is a model with its own mistakes, so it can miss a subtle flip.
+- **A claim that goes beyond its quote** (an over-claim that is merely *unsupported*, not contradicted)
+  is not caught. A strict "must be entailed" mode exists (`RAG_ENTAILMENT_MIN`) but is off: on real
+  answers the small model rated correct paraphrases and inferences as unsupported and removed about
+  half of the correct claims.
 - **Chat history is not screened.** An earlier turn can carry injected text into the question
   rewriter. Its output is validated and falls back to the original question, but it is not blocked.
 - **The rate limit is by client address.** Behind a reverse proxy every user can look like one

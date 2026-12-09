@@ -16,7 +16,7 @@ a measured evaluation, a security model, and a page that shows what the pipeline
 | **Interface** | Chat with highlighted source quotes, pipeline inspector, knowledge-base manager, evaluation dashboard |
 | **Measured** | 209 real questions on a 22-page document: about 96% correct outcomes on questions it was not tuned on |
 | **Secured** | Prompt-injection guard, verified output, hostile-upload defences, written threat model |
-| **Tested** | 376 Python tests, 27 interface tests, CI with dependency audit and secret scanning |
+| **Tested** | 388 Python tests, 28 interface tests, CI with dependency audit and secret scanning |
 
 ## Screenshots
 
@@ -44,7 +44,8 @@ flowchart LR
     E -- "weak evidence" --> X2([Not found])
     E --> L["Language model<br/>cited JSON, one quote per claim"]
     L --> V{Verifier<br/>no model involved}
-    V --> A([Answer with<br/>checked citations])
+    V --> N{Support check<br/>drops contradicted claims}
+    N --> A([Answer with<br/>checked citations])
     subgraph Store ["One SQLite file"]
         D[("FTS5 index<br/>sqlite-vec vectors<br/>versions")]
     end
@@ -64,7 +65,11 @@ flowchart LR
 5. **Verifier (deterministic, no model).** A claim is kept only if its quote appears word for word in a
    cited passage, every number in it appears in the source, it carries no links or markup the source
    lacks, and it shares enough wording with the source. Everything else is removed and counted.
-6. **Status.** One pure function decides `ANSWERED`, `PARTIALLY_SUPPORTED`, `NOT_FOUND`,
+6. **Support check.** A genuine quote can still sit under a claim that twists it ("is not required"
+   becomes "is required"): the words overlap, so the verifier passes it. A small local language-inference
+   model (`nli-deberta-v3-xsmall`, about 90 MB) reads each claim next to its cited sentence and removes
+   any the sentence **contradicts**. It runs only on claims the verifier kept, and it can only remove.
+7. **Status.** One pure function decides `ANSWERED`, `PARTIALLY_SUPPORTED`, `NOT_FOUND`,
    `OUT_OF_SCOPE`, `BLOCKED` or `SYSTEM_ERROR`.
 
 The model is treated as untrusted. Even if it obeys an injection hidden in a document, the verifier
@@ -88,6 +93,8 @@ RAG_LLM_BASE_URL=https://api.groq.com/openai/v1
 RAG_LLM_API_KEY=your-key-here
 RAG_LLM_MODEL=openai/gpt-oss-120b
 ```
+
+The support check downloads a second small model on first use. To skip it, add `RAG_ENTAILMENT=off`.
 
 ```bash
 uv run python -m rag
@@ -129,6 +136,32 @@ while looking at these results, and it is one document and one model. Real-world
 Batch 1 went from 81% to 100% across five runs as the verifier, guard and retrieval were corrected, which
 is why it is marked as tuned on.
 
+**Multi-passage and trap questions** (26 more questions, written after a reviewer pointed out that the
+first 209 were mostly single-passage): 12 *multi* questions need two sentences from different places,
+10 *trap* questions have a "no" or a qualified answer (a flipped quote would be wrong), 4 ask for facts
+that are not in the document. Same free model, two runs of the same questions:
+
+| Support check | Correct outcome | Multi: right answer text | Multi: all needed evidence cited | Trap: right answer text |
+|---|---:|---:|---:|---:|
+| off (verifier only) | 92% | 92% | 42% | 90% |
+| on (contradictions) | 92% | 92% | 50% | 90% |
+
+What this does and does not show. Answers were right 92% of the time, but for multi-passage questions
+the model cited **all** the needed passages only about half the time: the answer text is correct yet its
+citations are incomplete, a real weakness. The two checks scored the same, because this model produced
+no contradicted claims on these questions, so the support check did not get a chance to catch anything
+here; the gap between the 42% and 50% rows is run-to-run model variation, not an effect. The numbers
+come from small groups (12, 10 and 4 questions).
+
+Where the support check *is* measured is a synthetic test: take real evidence sentences, flip their
+meaning (negation, swapped numbers, antonyms) while keeping the words and numbers the verifier looks at,
+and cite the true sentence as the quote. The verifier alone passed **90 to 100%** of those wrong claims.
+With the support check on, **0% of negations, 11% of antonyms and 24% of swapped numbers** still got
+through, and 97% of true claims were kept (`uv run python -m rag.evaluation.entailment`, results in
+`eval/entailment-mutation.json`). A stricter "must be entailed" rule was tried on real answers and
+rejected: a small model rated correct paraphrases as unsupported and wrongly removed about half of the
+correct claims, taking correct outcomes from 92% to 46 to 54%. It stays off (`RAG_ENTAILMENT_MIN`).
+
 **What each technique contributed** (on a separate synthetic 30-question set, real models):
 
 | Variant | Right passage ranked 1st | In top 3 |
@@ -161,7 +194,8 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
 
 - A guard refuses attacks on the assistant, including disguised ones, before any model call.
 - Documents reach the model only as escaped, quoted data; the answer is then checked claim by claim.
-  A claim with a link, markup, a wrong number or a made-up quote is removed.
+  A claim with a link, markup, a wrong number or a made-up quote is removed, and so is one its own
+  source contradicts.
 - Uploads are checked by content, size, structure and name; request bodies are size-limited; questions,
   documents and model text are never logged.
 - The interface never injects raw HTML and is served under a strict content-security policy.
@@ -179,7 +213,12 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
 - **Wording sensitivity.** The model sometimes declines to "explain in simple words" what the document
   states plainly. Refusing is the safe direction.
 - **The guard is a filter, not a proof.** The protection that does not depend on wording is the
-  verifier. A claim that attaches the wrong number from the same passage is not caught.
+  verifier and the support check.
+- **The support check catches contradictions, not over-claims.** A claim that goes beyond its quote
+  without contradicting it passes. It is also a small model: it caught 76 to 100% of flipped claims on a
+  synthetic test and can miss a subtle one.
+- **Multi-passage citations are incomplete.** The answer is usually right, but it often cites only one of
+  the passages it used.
 - **No user accounts, no OCR for scanned PDFs.** See the threat model for the rest.
 
 ## API
@@ -227,7 +266,7 @@ src/rag/            backend: ingest/, retrieve.py, rerank.py, answer.py, verify.
 web/                React + TypeScript interface
 eval/               corpus, question sets, saved results
 docs/               threat model, demo script, project status
-tests/              376 tests
+tests/              388 tests
 ```
 
 ## Documents

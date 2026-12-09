@@ -106,6 +106,21 @@ export function buildStages(trace: Obj): Stage[] {
         : ["Every claim has a quote found word for word in the source."],
     });
   }
+  const ent = obj(trace.entailment);
+  if (Array.isArray(ent.claims)) {
+    const checked = ent.claims as { verdict?: string }[];
+    const bad = checked.filter((c) => c.verdict && c.verdict !== "ok").length;
+    stages.push({
+      id: "entail",
+      title: "8. Support check",
+      tone: bad ? "amber" : "green",
+      verdict: bad ? `${bad} of ${checked.length} claim(s) not supported` : `${checked.length} claim(s) supported`,
+      lines: [
+        "A small language-inference model reads each claim with its cited sentence and checks that the sentence really supports it (not just that the words match).",
+      ],
+      time: ms(ent.latency_ms),
+    });
+  }
   return stages;
 }
 
