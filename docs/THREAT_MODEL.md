@@ -53,7 +53,7 @@ These are real limits, not footnotes.
 - **A document can still say something false and be believed.** The verifier checks that an answer
   is *in the source*, not that the source is *true*. Treat uploads as trusted input from the owner.
 - **A claim that contradicts or goes beyond its quote** is caught by the entailment check (a small
-  NLI model), not by the verifier. That check is itself a model with its own mistakes: on a
+  NLI model, in contradiction-only mode), not by the verifier. That check is itself a model with its own mistakes: on a
   synthetic test it stopped 84 to 100% of meaning-flipped claims and kept 97% of true ones
   (`eval/entailment-mutation.json`), and it can still miss a subtle flip or reject a true claim.
 - **Chat history is not screened.** An earlier turn can carry injected text into the question

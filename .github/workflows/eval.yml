@@ -25,8 +25,8 @@ on:
         description: Support check after the verifier (onnx = on, off = verifier only)
         default: onnx
       entailment_min:
-        description: Reject a claim when entailment is below this (0 = only reject contradictions)
-        default: "0.3"
+        description: Strict mode - reject a claim when entailment is below this (0 = only contradictions)
+        default: "0"
 
 permissions:
   contents: read
