@@ -49,12 +49,16 @@ Knowledge bases are versioned: a new version is built beside the live one and sw
 - Embeddings: BAAI/bge-small-en-v1.5 (fastembed, local, CPU, ~100 MB total with the re-ranker).
 - Re-ranker: Xenova/ms-marco-MiniLM-L-12-v2 cross-encoder (local).
 - Language model: Groq-hosted openai/gpt-oss-120b (free tier; any OpenAI-compatible API works).
-- Entailment (optional support check): Xenova/nli-deberta-v3-xsmall quantised ONNX, run locally
-  with onnxruntime (~90 MB). It reads a claim and its cited sentence and returns contradiction /
-  entailment / neutral probabilities. It is being calibrated: on synthetic meaning-flipped claims it
-  stopped 84 to 100% of them and kept 97% of true ones, but on real model answers the strict
-  "not supported" rule rejected too many paraphrased true claims, so contradiction-only is the safer
-  setting. Do not state a final real-model accuracy for it unless I give you one.
+- Support check (entailment): Xenova/nli-deberta-v3-xsmall quantised ONNX, run locally with
+  onnxruntime (~90 MB). It reads a claim and its cited sentence and returns contradiction /
+  entailment / neutral probabilities; claims the sentence contradicts (>= 0.7) are removed. On a
+  synthetic set of meaning-flipped claims the verifier alone passed 90 to 100%, and with the check
+  only 0% (negation), 11% (antonym) and 24% (swapped numbers) passed, while 97% of true claims
+  were kept. A stricter "must be entailed" rule was rejected after a real run (it removed about half
+  of correct paraphrased claims); it exists but is off. It does not catch over-claims. On a real
+  26-question run (12 multi-passage, 10 trap, 4 unanswerable) correct outcomes were 92% with and
+  without the check; the check had nothing to catch there. Multi-passage answers were right in text
+  92% of the time but cited all needed passages only 42 to 50% of the time.
 
 ## 5. Security design (mapped to OWASP Top 10 for LLM applications; 17-threat threat model)
 - Prompt injection in questions: a guard blocks attacks, including disguised ones (look-alike
@@ -109,8 +113,8 @@ on) 96% with 100% citation precision, batch 3 96% and batch 4 87% (96% of answer
 Limits: one document, one model, questions follow the document's wording; the verifier is strict
 and sometimes removes a correct paraphrase; near-miss questions can still get a related answer.
 Early tests found that a knowledge document containing its own answer key pollutes retrieval.
-A newer question set separates single-passage, multi-passage and "trap" questions (where the right
-answer is a "no" or a qualification). Do not quote results for it unless I provide them.
+A second question set (26 questions) separates multi-passage and "trap" questions: 92% correct
+outcomes, but multi-passage citations are incomplete. Small samples (12, 10, 4); say so.
 
 ## 9. Testing and quality
 388 Python tests and 28 interface tests; a 40-attack and 30-benign-question guard test; hostile

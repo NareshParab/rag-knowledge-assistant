@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "created": "2026-12-09T11:50:00Z",
+  "model": "openai/gpt-oss-120b",
+  "corpus": "eval/corpus",
+  "cases": "eval/batches/batch_5_reasoning.jsonl",
+  "questions": 26,
+  "note": "Multi-passage, trap and unanswerable questions (clean document). Support check: onnx.",
+  "source": "GitHub Actions run (free Groq tier); numbers read from the run log",
+  "entailment": "onnx"
+ },
+ "summary": {
+  "questions": 26,
+  "model_calls": 25,
+  "status_accuracy": 0.92,
+  "grounded_correct": 0.95,
+  "false_refusal_rate": 0.05,
+  "correct_abstention": 1.0,
+  "unsupported_claim_rate": 0.03,
+  "citation_precision": 0.77,
+  "latency_p50_ms": 5800.0,
+  "latency_p95_ms": 25500.0
+ },
+ "by_type": {
+  "brsr": {
+   "questions": 2,
+   "status_accuracy": 1.0
+  },
+  "carbon_credits": {
+   "questions": 7,
+   "status_accuracy": 0.86
+  },
+  "energy_audit": {
+   "questions": 6,
+   "status_accuracy": 1.0
+  },
+  "esg": {
+   "questions": 3,
+   "status_accuracy": 0.67
+  },
+  "ghg_accounting": {
+   "questions": 8,
+   "status_accuracy": 1.0
+  }
+ },
+ "by_kind": {
+  "multi": {
+   "questions": 12,
+   "status_accuracy": 0.92,
+   "all_evidence_covered": 0.5,
+   "answer_text_correct": 0.92
+  },
+  "single": {
+   "questions": 4,
+   "status_accuracy": 1.0,
+   "all_evidence_covered": null,
+   "answer_text_correct": null
+  },
+  "trap": {
+   "questions": 10,
+   "status_accuracy": 0.9,
+   "all_evidence_covered": 0.9,
+   "answer_text_correct": 0.9
+  }
+ },
+ "wrong": [
+  {
+   "id": "M08",
+   "type": "",
+   "expected": "ANSWERED",
+   "actual": "PARTIALLY_SUPPORTED",
+   "reason": "model said the evidence was missing"
+  },
+  {
+   "id": "T03",
+   "type": "",
+   "expected": "ANSWERED",
+   "actual": "NOT_FOUND",
+   "reason": "verifier removed 1: low_overlap"
+  }
+ ]
+}

@@ -59,11 +59,11 @@ malicious file.
 Every threat has a defence and an automated test (388 Python tests including a 40-attack and
 30-benign-question guard test, hostile-upload tests and injected-model scenarios).
 
-**Extra assurance layer (in progress):** a small local NLI model checks that each cited sentence
-actually supports its claim. On synthetic meaning-flipped claims (negation, swapped numbers,
-antonyms) it stopped 84 to 100% of them and kept 97% of true ones. On real model answers its strict
-"not supported" rule rejected too many correct paraphrases, so it is being calibrated to
-contradiction-only. Do not give a final real-world figure for it.
+**Extra assurance layer (support check):** a small local NLI model removes any claim its cited
+sentence contradicts. On synthetic meaning-flipped claims the verifier alone passed 90 to 100%; with
+the check only 0% (negation), 11% (antonym) and 24% (swapped numbers) passed, and 97% of true claims
+were kept. It does not catch over-claims, and a stricter "must be entailed" mode was rejected because
+it removed about half of correct paraphrased claims on real answers.
 
 **Open risks (state these honestly):** the guard is a filter, not a proof; a false document is still
 believed (the verifier checks "in the source", not "true"); chat history is not screened; the rate
