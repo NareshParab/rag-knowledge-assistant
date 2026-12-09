@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-12-v2"
     rerank_depth: int = Field(default=20, ge=1, le=100)
 
+    # Entailment check: after the verifier, a small NLI model tests that the cited sentence
+    # actually supports each claim (catches "required" vs "not required"). See rag.entail.
+    entailment: Literal["onnx", "fake", "off"] = "onnx"
+    entailment_model: str = "Xenova/nli-deberta-v3-xsmall"
+    entailment_file: str = "onnx/model_quantized.onnx"
+    entailment_contradiction_max: float = Field(default=0.5, ge=0.0, le=1.0)
+    entailment_min: float = Field(default=0.3, ge=0.0, le=1.0)
+
     # Language model (any OpenAI-compatible API). Empty means "not configured".
     llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")

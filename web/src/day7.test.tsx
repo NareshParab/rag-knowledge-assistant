@@ -35,6 +35,17 @@ describe("buildStages", () => {
     expect(s[0].lines[0]).toContain("quote not found");
   });
 
+  it("shows the support check and counts claims it rejected", () => {
+    const s = buildStages({
+      verification: { kept: 0, removed: ["contradicted"] },
+      entailment: { latency_ms: 31, claims: [{ verdict: "contradicted" }, { verdict: "ok" }] },
+    });
+    const e = s.find((x) => x.id === "entail");
+    expect(e?.verdict).toBe("1 of 2 claim(s) not supported");
+    expect(e?.tone).toBe("amber");
+    expect(s[0].lines[0]).toContain("contradicted");
+  });
+
   it("copes with an empty trace", () => {
     expect(buildStages({})).toEqual([]);
   });

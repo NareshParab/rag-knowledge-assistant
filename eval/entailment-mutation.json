@@ -1,0 +1,32 @@
+{
+ "meta": {
+  "kind": "entailment-mutation",
+  "model": "Xenova/nli-deberta-v3-xsmall"
+ },
+ "rows": {
+  "negation": {
+   "claims": 30,
+   "verifier_passed": 30,
+   "entailment_removed": 30,
+   "final_pass": 0
+  },
+  "number_swap": {
+   "claims": 50,
+   "verifier_passed": 45,
+   "entailment_removed": 37,
+   "final_pass": 8
+  },
+  "antonym": {
+   "claims": 36,
+   "verifier_passed": 36,
+   "entailment_removed": 33,
+   "final_pass": 3
+  },
+  "true_clause": {
+   "claims": 39,
+   "verifier_passed": 39,
+   "entailment_removed": 1,
+   "final_pass": 38
+  }
+ }
+}

@@ -21,6 +21,9 @@ on:
       limit:
         description: Only the first N questions (0 = all)
         default: "0"
+      entailment:
+        description: Support check after the verifier (onnx = on, off = verifier only)
+        default: onnx
 
 permissions:
   contents: read
@@ -47,6 +50,7 @@ jobs:
           RAG_LLM_TOKENS_PER_MINUTE: "6000"
           RAG_DEBUG_CLAIMS: "true"  # show removed claims in this private log
           RAG_LLM_REASONING_EFFORT: low  # reasoning tokens count against the daily allowance
+          RAG_ENTAILMENT: ${{ inputs.entailment }}
           CORPUS: ${{ inputs.corpus }}
           CASES: ${{ inputs.cases }}
           LIMIT: ${{ inputs.limit }}

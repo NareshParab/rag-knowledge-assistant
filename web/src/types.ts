@@ -173,5 +173,9 @@ export interface EvalRun {
 
 export interface EvalDetail extends EvalRun {
   by_type?: Record<string, { questions: number; status_accuracy: number }>;
+  by_kind?: Record<
+    string,
+    { questions: number; status_accuracy: number; all_evidence_covered?: number | null; answer_text_correct?: number | null }
+  >;
   wrong?: { id: string; expected: string; actual: string; reason: string }[];
 }

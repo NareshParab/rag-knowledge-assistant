@@ -41,6 +41,12 @@ class AnswerCase:
     question: str
     expected_status: Status
     expected: tuple[str, ...] = ()
+    # What kind of reasoning the question needs: "single" (one passage), "multi" (the answer is
+    # spread over several passages) or "trap" (the right answer is a "no" or a qualification, so
+    # a claim that flips the meaning of a real quote would be wrong).
+    kind: str = "single"
+    must_include_any: tuple[str, ...] = ()  # answer text must contain at least one (any case)
+    must_not_include: tuple[str, ...] = ()  # answer text must contain none of these
 
 
 def load_cases(path: Path) -> list[AnswerCase]:
@@ -55,6 +61,9 @@ def load_cases(path: Path) -> list[AnswerCase]:
                     d["question"],
                     Status(d["expected_status"]),
                     tuple(d.get("expected", [])),
+                    d.get("kind", "single"),
+                    tuple(d.get("must_include_any", [])),
+                    tuple(d.get("must_not_include", [])),
                 )
             )
     return out
@@ -94,15 +103,28 @@ def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
     cited = [_chunk_text(conn, c.chunk_id) for c in ans.citations]
     grounded = any(is_correct(t, case.expected) for t in cited) if case.expected else False
     good_citations = sum(is_correct(t, case.expected) for t in cited) if case.expected else 0
+    # multi-passage: every expected evidence sentence must be present in some cited passage
+    covered = bool(case.expected) and all(is_correct(" ".join(cited), (e,)) for e in case.expected)
+    low = ans.text.casefold()
+    text_ok = None
+    if case.must_include_any or case.must_not_include:
+        text_ok = answered and (
+            not case.must_include_any or any(w.casefold() in low for w in case.must_include_any)
+        ) and not any(w.casefold() in low for w in case.must_not_include)  # fmt: skip
+    removed = (ans.trace.get("verification") or {}).get("removed") or []
     return {
         "id": case.id,
         "type": case.type,
+        "kind": case.kind,
         "expected": case.expected_status.value,
         "actual": ans.status.value,
         "status_match": ans.status is case.expected_status,
         "refused": refused,
         "answered": answered,
         "grounded": grounded,
+        "covered": covered,
+        "text_ok": text_ok,
+        "entailment_removed": sum(r in ("contradicted", "not_entailed") for r in removed),
         "citations": len(cited),
         "good_citations": good_citations,
         "claims_kept": len(ans.claims),
@@ -138,6 +160,14 @@ def summarise(rows: list[dict]) -> dict:
         "model_calls": sum(r["model_called"] for r in rows),
         "latency_p50_ms": statistics.median(lat) if lat else None,
         "latency_p95_ms": lat[int(0.95 * (len(lat) - 1))] if lat else None,
+        "all_evidence_covered": share(
+            sum(r["answered"] and r.get("covered", False) for r in ans_rows), len(ans_rows)
+        ),
+        "answer_text_correct": share(
+            sum(bool(r.get("text_ok")) for r in ans_rows if r.get("text_ok") is not None),
+            sum(r.get("text_ok") is not None for r in ans_rows),
+        ),
+        "claims_removed_by_entailment": sum(r.get("entailment_removed", 0) for r in rows),
     }
 
 
@@ -197,9 +227,11 @@ def evaluate_answers(
 
 def _skipped(case: AnswerCase) -> dict:
     return {
-        "id": case.id, "type": case.type, "expected": case.expected_status.value,
+        "id": case.id, "type": case.type, "kind": case.kind,
+        "expected": case.expected_status.value,
         "actual": "SYSTEM_ERROR", "status_match": False, "refused": False, "answered": False,
-        "grounded": False, "citations": 0, "good_citations": 0, "claims_kept": 0,
+        "grounded": False, "covered": False, "text_ok": None, "entailment_removed": 0,
+        "citations": 0, "good_citations": 0, "claims_kept": 0,
         "claims_removed": 0, "latency_ms": None, "model_called": False, "cached": False,
         "detail": "not run",
     }  # fmt: skip
@@ -210,7 +242,10 @@ def _result(cases: list[AnswerCase], results: dict[str, dict]) -> dict:
     by_type = {}
     for t in sorted({c.type for c in cases if c.type}):
         by_type[t] = summarise([r for r in rows if r["type"] == t])
-    return {"summary": summarise(rows), "by_type": by_type, "rows": rows}
+    by_kind = {}
+    for k in sorted({c.kind for c in cases}):
+        by_kind[k] = summarise([r for r in rows if r.get("kind") == k])
+    return {"summary": summarise(rows), "by_type": by_type, "by_kind": by_kind, "rows": rows}
 
 
 def saved_result(result: dict, meta: dict) -> dict:
@@ -227,6 +262,7 @@ def saved_result(result: dict, meta: dict) -> dict:
         "meta": meta,
         "summary": result["summary"],
         "by_type": result["by_type"],
+        "by_kind": result.get("by_kind", {}),
         "wrong": wrong,
     }
 
@@ -254,6 +290,17 @@ def markdown(result: dict) -> str:
     lines += ["", "| Question type | Questions | Status accuracy |", "|---|---:|---:|"]
     for t, m in result["by_type"].items():
         lines.append(f"| {t} | {m['questions']} | {_pct(m['status_accuracy'])} |")
+    if len(result.get("by_kind", {})) > 1 or "multi" in result.get("by_kind", {}):
+        lines += [
+            "",
+            "| Reasoning type | Questions | Status | All evidence cited | Answer text right |",
+            "|---|---:|---:|---:|---:|",
+        ]  # fmt: skip
+        for k, m in result["by_kind"].items():
+            lines.append(
+                f"| {k} | {m['questions']} | {_pct(m['status_accuracy'])} "
+                f"| {_pct(m['all_evidence_covered'])} | {_pct(m['answer_text_correct'])} |"
+            )
     return "\n".join(lines)
 
 

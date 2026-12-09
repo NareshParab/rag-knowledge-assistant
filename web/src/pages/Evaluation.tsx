@@ -4,7 +4,7 @@ import { Badge } from "../components/Badge";
 import { modelName } from "../format";
 import type { EvalDetail, EvalRun } from "../types";
 
-const pct = (v?: number) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+const pct = (v?: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 
 const TILES: { key: keyof EvalRun["summary"]; label: string; good: "high" | "low"; hint: string }[] = [
   { key: "status_accuracy", label: "Correct outcome", good: "high", hint: "Answered, refused or partial, as expected" },
@@ -120,6 +120,31 @@ export function Evaluation() {
                       <td>{t.questions}</td>
                       <td>{pct(t.status_accuracy)}</td>
                       <td className="barcell"><Bar value={t.status_accuracy} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+          {Object.keys(detail?.by_kind ?? {}).length > 1 && (
+            <section className="card" aria-label="By reasoning type">
+              <h2>By reasoning type</h2>
+              <p className="muted small">
+                Multi-passage questions need several sentences; trap questions have a &quot;no&quot; or a
+                qualified answer, where a claim that flips a real quote would be wrong.
+              </p>
+              <table className="table">
+                <thead>
+                  <tr><th>Type</th><th>Questions</th><th>Correct outcome</th><th>All evidence cited</th><th>Answer text right</th></tr>
+                </thead>
+                <tbody>
+                  {Object.entries(detail?.by_kind ?? {}).map(([name, k]) => (
+                    <tr key={name}>
+                      <td>{name}</td>
+                      <td>{k.questions}</td>
+                      <td>{pct(k.status_accuracy)}</td>
+                      <td>{pct(k.all_evidence_covered)}</td>
+                      <td>{pct(k.answer_text_correct)}</td>
                     </tr>
                   ))}
                 </tbody>
