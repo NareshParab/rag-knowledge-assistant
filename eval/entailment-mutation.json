@@ -13,14 +13,14 @@
   "number_swap": {
    "claims": 50,
    "verifier_passed": 45,
-   "entailment_removed": 37,
-   "final_pass": 8
+   "entailment_removed": 33,
+   "final_pass": 12
   },
   "antonym": {
    "claims": 36,
    "verifier_passed": 36,
-   "entailment_removed": 33,
-   "final_pass": 3
+   "entailment_removed": 32,
+   "final_pass": 4
   },
   "true_clause": {
    "claims": 39,
