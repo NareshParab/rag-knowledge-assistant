@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     entailment_file: str = "onnx/model_quantized.onnx"
     # Remove a claim when the evidence *contradicts* it (contradiction >= this). The small NLI model
     # is reliable at this: a flipped claim scores ~1.0, true claims stay well below 0.5.
-    entailment_contradiction_max: float = Field(default=0.7, ge=0.0, le=1.0)
+    entailment_contradiction_max: float = Field(default=0.85, ge=0.0, le=1.0)
     # Optional strict mode: also remove a claim the evidence does not *entail* (entailment below
     # this). Off (0) by default: on real model answers a small NLI model rates correct paraphrases
     # and inferences as "neutral", so strict mode removed about half of the correct claims.

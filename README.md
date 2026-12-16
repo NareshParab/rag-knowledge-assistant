@@ -156,9 +156,11 @@ come from small groups (12, 10 and 4 questions).
 Where the support check *is* measured is a synthetic test: take real evidence sentences, flip their
 meaning (negation, swapped numbers, antonyms) while keeping the words and numbers the verifier looks at,
 and cite the true sentence as the quote. The verifier alone passed **90 to 100%** of those wrong claims.
-With the support check on, **0% of negations, 11% of antonyms and 24% of swapped numbers** still got
-through, and 97% of true claims were kept (`uv run python -m rag.evaluation.entailment`, results in
-`eval/entailment-mutation.json`). A stricter "must be entailed" rule was tried on real answers and
+With the support check on, **0% of negations, 11% of antonyms and 34% of swapped numbers** still got
+through, and all of the true claims were kept (`uv run python -m rag.evaluation.entailment`, results in
+`eval/entailment-mutation.json`). The removal threshold is 0.85: on real answers, correct claims that
+restated a negative ("not sufficient to report only...") scored 0.75 to 0.77 and were wrongly removed at 0.7,
+while genuine flips score 0.97 or higher. A stricter "must be entailed" rule was tried on real answers and
 rejected: a small model rated correct paraphrases as unsupported and wrongly removed about half of the
 correct claims, taking correct outcomes from 92% to 46 to 54%. It stays off (`RAG_ENTAILMENT_MIN`).
 
@@ -215,7 +217,7 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
 - **The guard is a filter, not a proof.** The protection that does not depend on wording is the
   verifier and the support check.
 - **The support check catches contradictions, not over-claims.** A claim that goes beyond its quote
-  without contradicting it passes. It is also a small model: it caught 76 to 100% of flipped claims on a
+  without contradicting it passes. It is also a small model: it caught 66 to 100% of flipped claims on a
   synthetic test and can miss a subtle one.
 - **Multi-passage citations are incomplete.** The answer is usually right, but it often cites only one of
   the passages it used.

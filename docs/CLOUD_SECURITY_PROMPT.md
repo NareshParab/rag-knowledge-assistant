@@ -61,7 +61,7 @@ Every threat has a defence and an automated test (388 Python tests including a 4
 
 **Extra assurance layer (support check):** a small local NLI model removes any claim its cited
 sentence contradicts. On synthetic meaning-flipped claims the verifier alone passed 90 to 100%; with
-the check only 0% (negation), 11% (antonym) and 24% (swapped numbers) passed, and 97% of true claims
+the check only 0% (negation), 11% (antonym) and 34% (swapped numbers) passed, and 100% of true claims
 were kept. It does not catch over-claims, and a stricter "must be entailed" mode was rejected because
 it removed about half of correct paraphrased claims on real answers.
 

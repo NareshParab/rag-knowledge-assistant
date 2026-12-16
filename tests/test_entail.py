@@ -63,6 +63,33 @@ def test_a_claim_the_evidence_does_not_address_is_not_entailed():
     assert kept == [] and removed == ["not_entailed"]
 
 
+class _FixedScores:
+    """Always returns the same (contradiction, entailment, neutral) scores."""
+
+    model_id = "fixed"
+
+    def __init__(self, contradiction: float) -> None:
+        self.c = contradiction
+
+    def scores(self, premise: str, hypothesis: str):
+        return (self.c, 0.02, 1 - self.c - 0.02)
+
+
+def test_the_default_threshold_keeps_a_moderate_score_but_removes_a_strong_one():
+    # real correct claims restating a negative scored 0.75-0.77 and were wrongly removed at 0.7
+    limit = Settings(_env_file=None).entailment_contradiction_max
+    claim = _claim("It is not sufficient to report only the location-based figure.")
+    ev = {"E1": "Common errors: location-based Scope 2 only."}
+    kept, _, _ = check_claims(
+        _FixedScores(0.77), [claim], ev, contradiction_max=limit, entailment_min=0.0
+    )
+    assert kept == [claim]
+    kept, removed, _ = check_claims(
+        _FixedScores(0.98), [claim], ev, contradiction_max=limit, entailment_min=0.0
+    )
+    assert kept == [] and removed == ["contradicted"]
+
+
 # ------------------------------------------------------------ in the pipeline
 
 FLIPPED = {
