@@ -34,3 +34,11 @@ def cache_put(conn: sqlite3.Connection, key: str, version_id: int, answer: dict)
             "created_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
             (key, version_id, json.dumps(answer)),
         )
+
+
+def clear_version(conn: sqlite3.Connection, version_id: int) -> None:
+    """Forget every cached answer for a version. Call it whenever the version's documents change:
+    an answer cached before an upload is stale, and one cached before a delete may still quote
+    the deleted document."""
+    with conn:
+        conn.execute("DELETE FROM answer_cache WHERE version_id = ?", (version_id,))

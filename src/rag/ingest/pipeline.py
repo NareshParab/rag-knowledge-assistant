@@ -9,7 +9,7 @@ from pathlib import Path
 
 import sqlite_vec
 
-from rag import db
+from rag import cache, db
 from rag.config import Settings
 from rag.embed import Embedder
 from rag.errors import ConflictError, NotFoundError, RejectedFileError
@@ -158,6 +158,7 @@ def ingest_document(
         Path(stored).unlink(missing_ok=True)
         raise
 
+    cache.clear_version(conn, version_id)  # earlier answers were made without this document
     return IngestResult(
         "INDEXED",
         vf.filename,
