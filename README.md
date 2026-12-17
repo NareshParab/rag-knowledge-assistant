@@ -16,7 +16,7 @@ a measured evaluation, a security model, and a page that shows what the pipeline
 | **Interface** | Chat with highlighted source quotes, pipeline inspector, knowledge-base manager, evaluation dashboard |
 | **Measured** | 209 real questions on a 22-page document: about 96% correct outcomes on questions it was not tuned on |
 | **Secured** | Prompt-injection guard, verified output, hostile-upload defences, written threat model |
-| **Tested** | 388 Python tests, 28 interface tests, CI with dependency audit and secret scanning |
+| **Tested** | 404 Python tests, 28 interface tests, CI with dependency audit and secret scanning |
 
 ## Screenshots
 
@@ -153,6 +153,22 @@ no contradicted claims on these questions, so the support check did not get a ch
 here; the gap between the 42% and 50% rows is run-to-run model variation, not an effect. The numbers
 come from small groups (12, 10 and 4 questions).
 
+**An attempted fix that did not work.** Multi-part questions now retrieve more passages (12 candidates,
+6 sent, a larger token budget) and the prompt asks for a separate claim for each source. Three further
+real-model runs of the same 26 questions gave "all needed evidence cited" of **50%, 67% and 50%** for the
+12 multi-passage questions, so there is no reliable improvement; the 67% is within the swing between
+identical runs. A local check on four of the misses (M03, M04, M05, M08) showed why: in one the second
+passage was never retrieved (a retrieval gap), in two the model was given both passages and cited only
+one (a model behaviour the prompt did not change), and in one it cited a different passage that states
+the same fact in other words, which the scoring counts as a miss. I did not check the other two misses.
+Work on this stopped here. Per-run numbers are in
+[eval/results/batch5-multi-citations-runs.md](eval/results/batch5-multi-citations-runs.md).
+
+**A false-removal bug in the support check, fixed.** At a removal threshold of 0.7 the check wrongly
+removed two correct claims that restated a negative. The cause was the threshold, not the model's
+verdict on flips, so it is now 0.85. On the next real run no claim was removed as contradicted; one of
+the two affected questions then hit a rate-limit error, so it was not re-confirmed.
+
 Where the support check *is* measured is a synthetic test: take real evidence sentences, flip their
 meaning (negation, swapped numbers, antonyms) while keeping the words and numbers the verifier looks at,
 and cite the true sentence as the quote. The verifier alone passed **90 to 100%** of those wrong claims.
@@ -219,8 +235,16 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
 - **The support check catches contradictions, not over-claims.** A claim that goes beyond its quote
   without contradicting it passes. It is also a small model: it caught 66 to 100% of flipped claims on a
   synthetic test and can miss a subtle one.
-- **Multi-passage citations are incomplete.** The answer is usually right, but it often cites only one of
-  the passages it used.
+- **Multi-passage citations are incomplete, and an attempted fix did not help.** The answer is usually
+  right (92%), but only about half of multi-passage answers cite every passage they needed (50%, 67%
+  and 50% across three runs of 12 questions). Some misses are retrieval gaps, some are the model citing
+  one source of two, and some are scoring strictness. It is documented, not solved.
+- **The scores are noisy.** With 12, 10 and 4 questions per group, the same model on the same questions
+  moves by 10 to 15 points between runs, so single-run differences should not be read as progress.
+- **Free-tier limits distort testing.** Runs hit the daily and per-minute token limits; affected
+  questions are retried, but some runs ended with rate-limit errors instead of answers.
+- **The verifier can remove a correct claim.** One trap question (T03) is answered correctly but shown
+  as partial, because the claim restates a negative statement in different words.
 - **No user accounts, no OCR for scanned PDFs.** See the threat model for the rest.
 
 ## API
@@ -268,7 +292,7 @@ src/rag/            backend: ingest/, retrieve.py, rerank.py, answer.py, verify.
 web/                React + TypeScript interface
 eval/               corpus, question sets, saved results
 docs/               threat model, demo script, project status
-tests/              388 tests
+tests/              404 tests
 ```
 
 ## Documents

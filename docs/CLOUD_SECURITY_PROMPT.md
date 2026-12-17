@@ -56,7 +56,7 @@ malicious file.
     and tested; strict CSP allows only the app's own scripts and styles; the access token lives in
     sessionStorage (cleared when the tab closes).
 
-Every threat has a defence and an automated test (388 Python tests including a 40-attack and
+Every threat has a defence and an automated test (404 Python tests including a 40-attack and
 30-benign-question guard test, hostile-upload tests and injected-model scenarios).
 
 **Extra assurance layer (support check):** a small local NLI model removes any claim its cited
@@ -75,7 +75,7 @@ not go to a free-tier cloud model.
 What is actually cloud in this project:
 - **Hosted LLM API** (Groq free tier, `openai/gpt-oss-120b`) through a standard OpenAI-compatible
   interface, so the provider can be swapped by changing three settings.
-- **GitHub Actions CI** on every push: lint, 388 backend tests, 28 frontend tests, a check that the
+- **GitHub Actions CI** on every push: lint, 404 backend tests, 28 frontend tests, a check that the
   committed frontend build is current, pip-audit dependency scan, gitleaks secret scan.
 - **A manually triggered real-model evaluation workflow** that reads the API key from a GitHub
   repository secret and writes results to the job log.
