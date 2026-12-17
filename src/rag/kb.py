@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from rag import db
+from rag import cache, db
 from rag.embed import Embedder
 from rag.errors import ConflictError, NotFoundError
 from rag.glossary import mine_acronyms, validate_entries
@@ -176,6 +176,7 @@ def delete_document(conn: sqlite3.Connection, document_id: int) -> None:
             conn.execute("DELETE FROM chunks_fts WHERE rowid = ?", (cid,))
             conn.execute(f"DELETE FROM {db.vec_table(doc['version_id'])} WHERE rowid = ?", (cid,))  # noqa: S608
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+    cache.clear_version(conn, doc["version_id"])  # a cached answer may still quote this document
     if doc["stored_path"]:
         Path(doc["stored_path"]).unlink(missing_ok=True)
 

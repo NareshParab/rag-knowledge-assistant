@@ -112,6 +112,8 @@ def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
     good_citations = sum(is_correct(t, case.expected) for t in cited) if case.expected else 0
     # multi-passage: every expected evidence sentence must be present in some cited passage
     covered = bool(case.expected) and all(is_correct(" ".join(cited), (e,)) for e in case.expected)
+    joined = " ".join(cited)
+    missed = [e[:140] for e in case.expected if not is_correct(joined, (e,))] if answered else []
     low = ans.text.casefold()
     text_ok = None
     if case.must_include_any or case.must_not_include:
@@ -130,6 +132,7 @@ def judge(conn: sqlite3.Connection, case: AnswerCase, ans: Answer) -> dict:
         "answered": answered,
         "grounded": grounded,
         "covered": covered,
+        "missed_evidence": missed,
         "text_ok": text_ok,
         "entailment_removed": sum(r in ("contradicted", "not_entailed") for r in removed),
         "citations": len(cited),
@@ -347,6 +350,14 @@ def main() -> None:
         )  # fmt: skip
         print(markdown(result))
         bad = [r for r in result["rows"] if not r["status_match"]]
+        gaps = [r for r in result["rows"] if r.get("answered") and r.get("missed_evidence")]
+        if gaps:
+            print(f"\n## Answers that left out expected evidence ({len(gaps)})\n")
+            for r in gaps:
+                print(
+                    f"- {r['id']} ({r['kind']}) cited {r['citations']} chunk(s), "
+                    f"missed {len(r['missed_evidence'])}: {r['missed_evidence']}"
+                )
         print(f"\n## Wrong status ({len(bad)})\n")
         for r in bad:
             print(f"- {r['id']} expected {r['expected']}, got {r['actual']}: {r['detail']}")

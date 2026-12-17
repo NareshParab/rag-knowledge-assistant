@@ -1,0 +1,34 @@
+# Batch 5 (26 reasoning questions): the multi-passage citation fix, real model
+
+Model: Groq `openai/gpt-oss-120b`. Corpus: `eval/corpus`. Questions: `eval/batches/batch_5_reasoning.jsonl`
+(12 multi-passage, 10 trap, 4 single-passage). Branch `multi-citations`. Numbers read from the GitHub
+Actions logs; the raw result files could not be downloaded from the build environment.
+
+| Run | Support-check threshold | Status accuracy | Multi: all evidence cited | Multi: answer text right | Trap: status | Citation precision |
+|---|---:|---:|---:|---:|---:|---:|
+| Before the fix (earlier two runs, check off / on) | 0.7 | 92% | 42% / 50% | 92% | 90% | n/a |
+| Run 1 after the fix | 0.7 | 96% | 50% | 92% | 90% | 84% |
+| Run 2 after the fix (added per-case miss logging) | 0.7 | 88% | 67% | 83% | 80% | 79% |
+| Run 3 after the fix | 0.85 | 92% | 50% | 92% | 80% | 78% |
+
+Conclusion: no reliable improvement. Differences between runs are within the run-to-run swing of the
+same model on the same questions (12-question groups).
+
+## What the misses were (local check, no model, four cases only)
+
+| Case | Evidence reached the model | Cause |
+|---|---|---|
+| M03 | 1 of 2 passages | retrieval gap: the second passage is never returned by search |
+| M04 | both | model cited two passages but not the one with the frameworks list |
+| M05 | both | model cited a different passage that states the same fact in other words; scoring counts a miss |
+| M08 | both | model cited two passages but not the Energy Conservation Act one |
+
+M06 and M09 (missed only in run 3) were not examined.
+
+## Support-check false removals
+
+At threshold 0.7 two correct claims were removed as "contradicted" (scores 0.767 and 0.754) in run 2.
+Genuine meaning flips on the synthetic benchmark score 0.97 or higher. Threshold now 0.85. In run 3 no
+claim was removed as contradicted. One of the two affected questions ended in a rate-limit error, so it
+was not re-confirmed on a real answer.
+Synthetic flip benchmark at 0.85: negation 0% pass, antonym 11%, swapped numbers 34%, true claims 100% kept.

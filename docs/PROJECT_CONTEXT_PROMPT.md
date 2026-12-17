@@ -51,9 +51,9 @@ Knowledge bases are versioned: a new version is built beside the live one and sw
 - Language model: Groq-hosted openai/gpt-oss-120b (free tier; any OpenAI-compatible API works).
 - Support check (entailment): Xenova/nli-deberta-v3-xsmall quantised ONNX, run locally with
   onnxruntime (~90 MB). It reads a claim and its cited sentence and returns contradiction /
-  entailment / neutral probabilities; claims the sentence contradicts (>= 0.7) are removed. On a
+  entailment / neutral probabilities; claims the sentence contradicts (>= 0.85) are removed. On a
   synthetic set of meaning-flipped claims the verifier alone passed 90 to 100%, and with the check
-  only 0% (negation), 11% (antonym) and 24% (swapped numbers) passed, while 97% of true claims
+  only 0% (negation), 11% (antonym) and 34% (swapped numbers) passed, while 100% of true claims
   were kept. A stricter "must be entailed" rule was rejected after a real run (it removed about half
   of correct paraphrased claims); it exists but is off. It does not catch over-claims. On a real
   26-question run (12 multi-passage, 10 trap, 4 unanswerable) correct outcomes were 92% with and
@@ -87,7 +87,7 @@ no built-in HTTPS.
 
 ## 6. Cloud and DevOps concerns
 - Runs locally today; it is not deployed on AWS, Azure or GCP.
-- Cloud pieces actually used: a hosted LLM API (Groq), GitHub Actions CI (lint, 388 backend tests,
+- Cloud pieces actually used: a hosted LLM API (Groq), GitHub Actions CI (lint, 407 backend tests,
   28 frontend tests, pip-audit, gitleaks, a check that the committed frontend build is current), a
   manually triggered "answer evaluation" workflow that runs real-model tests using a repository
   secret, and GitHub secrets for the API key.
@@ -117,7 +117,7 @@ A second question set (26 questions) separates multi-passage and "trap" question
 outcomes, but multi-passage citations are incomplete. Small samples (12, 10, 4); say so.
 
 ## 9. Testing and quality
-388 Python tests and 28 interface tests; a 40-attack and 30-benign-question guard test; hostile
+407 Python tests and 28 interface tests; a 40-attack and 30-benign-question guard test; hostile
 upload tests; verifier tests including injected-model scenarios; saved evaluation results shown in
 the app; a synthetic mutation benchmark for the entailment check (negation, number swap, antonym).
 

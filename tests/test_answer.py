@@ -283,6 +283,46 @@ def test_purging_a_version_deletes_its_cache_entries(env):
     assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 0
 
 
+def test_uploading_a_document_clears_cached_answers_for_that_version(env):
+    """A "not found" cached on an empty or thin knowledge base must not outlive a new document."""
+    conn, kb_id, embedder, settings = env
+    llm = FakeLLM([reply([], answerable="no")])
+    ask(env, llm, "What do quokkas eat?")
+    assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 1
+    from rag.ingest.pipeline import ingest_document
+
+    version_id = int(kb.active_version(conn, kb_id)["id"])
+    res = ingest_document(
+        conn, version_id, "q.md", b"# Q\n\nQuokkas eat leaves and grass.", embedder, settings
+    )
+    assert res.status == "INDEXED"
+    assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 0
+
+
+def test_a_rejected_or_duplicate_upload_keeps_the_cache(env):
+    conn, kb_id, embedder, settings = env
+    ask(env, FakeLLM([reply([good_for(env)])]))
+    from rag.ingest.pipeline import ingest_document
+
+    version_id = int(kb.active_version(conn, kb_id)["id"])
+    ingest_document(conn, version_id, "bad.pdf", b"not a pdf", embedder, settings)
+    assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 1
+
+
+def test_deleting_a_document_clears_cached_answers_that_quote_it(env):
+    conn = env[0]
+    first = ask(env, FakeLLM([reply([good_for(env)])]))
+    assert first.status is Status.ANSWERED
+    assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 1
+    cited_doc = conn.execute(
+        "SELECT document_id FROM chunks WHERE id = ?", (first.citations[0].chunk_id,)
+    ).fetchone()["document_id"]
+    kb.delete_document(conn, cited_doc)
+    assert conn.execute("SELECT COUNT(*) FROM answer_cache").fetchone()[0] == 0
+    again = ask(env, FakeLLM([reply([], answerable="no")]))
+    assert not again.cached and PENALTY_QUOTE not in again.text
+
+
 def test_the_cache_does_not_store_the_question_text(env):
     ask(env, FakeLLM([reply([good_for(env)])]))
     conn = env[0]

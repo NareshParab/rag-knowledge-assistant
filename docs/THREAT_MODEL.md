@@ -54,7 +54,7 @@ These are real limits, not footnotes.
   is *in the source*, not that the source is *true*. Treat uploads as trusted input from the owner.
 - **A claim that contradicts its quote** (a dropped "not", a flipped meaning) is caught by the
   entailment check, a small NLI model run after the verifier in contradiction-only mode. On a
-  synthetic test it stopped 76 to 100% of meaning-flipped claims and kept 97% of true ones
+  synthetic test it stopped 66 to 100% of meaning-flipped claims and kept all of the true ones
   (`eval/entailment-mutation.json`). It is a model with its own mistakes, so it can miss a subtle flip.
 - **A claim that goes beyond its quote** (an over-claim that is merely *unsupported*, not contradicted)
   is not caught. A strict "must be entailed" mode exists (`RAG_ENTAILMENT_MIN`) but is off: on real

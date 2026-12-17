@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     entailment_file: str = "onnx/model_quantized.onnx"
     # Remove a claim when the evidence *contradicts* it (contradiction >= this). The small NLI model
     # is reliable at this: a flipped claim scores ~1.0, true claims stay well below 0.5.
-    entailment_contradiction_max: float = Field(default=0.7, ge=0.0, le=1.0)
+    entailment_contradiction_max: float = Field(default=0.85, ge=0.0, le=1.0)
     # Optional strict mode: also remove a claim the evidence does not *entail* (entailment below
     # this). Off (0) by default: on real model answers a small NLI model rates correct paraphrases
     # and inferences as "neutral", so strict mode removed about half of the correct claims.
@@ -60,6 +60,13 @@ class Settings(BaseSettings):
     answer_top_k: int = Field(default=8, ge=1, le=30)
     answer_max_evidence: int = Field(default=4, ge=1, le=12)
     answer_evidence_tokens: int = Field(default=1800, ge=200)  # budget for the evidence block
+    # A question that asks about several things ("X and Y", "compare", "how does A relate to B")
+    # needs passages from several places, so it gets a wider evidence block. Others are unchanged,
+    # which keeps most questions cheap on a free token allowance.
+    answer_wide_evidence: bool = True
+    answer_wide_top_k: int = Field(default=12, ge=1, le=30)
+    answer_wide_max_evidence: int = Field(default=6, ge=1, le=12)
+    answer_wide_tokens: int = Field(default=2800, ge=200)
     debug_claims: bool = False  # evaluation only: show removed claims (never for live use)
     answer_max_tokens: int = Field(default=700, ge=100, le=4000)
     require_quote: bool = True
