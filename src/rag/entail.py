@@ -33,6 +33,16 @@ Scores = tuple[float, float, float]  # (contradiction, entailment, neutral)
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n+")
 MAX_PREMISE_WORDS = 110
 
+# A source sentence that lists a pitfall ("Treating registration as the same as issuance") reads to
+# the model as asserting the thing it warns against, so a correct claim that restates it as a
+# negative ("registration is not the same as issuance") scores as contradicted. That one pattern
+# is exempted.
+_CUE = r"mistakes?|errors?|pitfalls?|avoid|wrong|incorrect|misconceptions?|myths?"
+_PITFALL = re.compile(rf"\b(?:{_CUE})\b")
+_LIST_ITEM = re.compile(r"(?:^|[.;:]\s*)[A-Z][a-z]+ing\b")  # "Ignoring ...", "Treating ..."
+_CLAIM_CUE = re.compile(rf"\b(?:{_CUE})\b", re.I)
+_NEGATED = re.compile(r"\b(?:not|no|never|cannot|without)\b|n't\b", re.I)
+
 
 class Entailer(Protocol):
     model_id: str
@@ -179,6 +189,14 @@ def premise_for(passage: str, quote: str | None) -> str:
 # --------------------------------------------------------------------- check
 
 
+def pitfall_restatement(premise: str, claim: str) -> bool:
+    """A negated claim, with no warning words of its own, on a sentence that lists a pitfall."""
+    if not _NEGATED.search(claim) or _CLAIM_CUE.search(claim):
+        return False
+    # warning words, or at least two items that each start with an -ing verb (a list of pitfalls)
+    return bool(_PITFALL.search(premise) or len(_LIST_ITEM.findall(premise)) >= 2)
+
+
 def check_claims(
     entailer: Entailer,
     claims: list[VerifiedClaim],
@@ -198,7 +216,8 @@ def check_claims(
         contra, ent, _neu = entailer.scores(premise, c.text)
         second = None
         verdict = "ok"
-        if contra >= contradiction_max:
+        exempt = contra >= contradiction_max and pitfall_restatement(premise, c.text)
+        if contra >= contradiction_max and not exempt:
             verdict = "contradicted"
         elif ent < entailment_min:
             # second look: the whole cited passages, for a claim that sums up several sentences
@@ -212,6 +231,7 @@ def check_claims(
                 "contradiction": round(contra, 3),
                 "entailment": round(ent, 3),
                 "second_entailment": round(second[1], 3) if second else None,
+                **({"pitfall_exempt": True} if exempt else {}),
             }
         )
         if debug:  # evaluation only: this holds claim and source text

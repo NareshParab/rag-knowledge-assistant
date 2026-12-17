@@ -16,7 +16,7 @@ a measured evaluation, a security model, and a page that shows what the pipeline
 | **Interface** | Chat with highlighted source quotes, pipeline inspector, knowledge-base manager, evaluation dashboard |
 | **Measured** | 209 real questions on a 22-page document: about 96% correct outcomes on questions it was not tuned on |
 | **Secured** | Prompt-injection guard, verified output, hostile-upload defences, written threat model |
-| **Tested** | 407 Python tests, 28 interface tests, CI with dependency audit and secret scanning |
+| **Tested** | 412 Python tests, 28 interface tests, CI with dependency audit and secret scanning |
 
 ## Screenshots
 
@@ -124,6 +124,7 @@ Saved runs are in [eval/results](eval/results) and shown on the Evaluation page.
 |---|---:|---:|---:|---:|
 | 1 (tuned on) | 53 | 100% | 0% | 100% |
 | 2 (not tuned on) | 52 | 96% | 2% | 100% |
+| 2 again (current code, support check on) | 52 | 92% | 2% | 100% |
 | 3 (earlier code) | 52 | 96% | 0% | 100% |
 | 4 (earlier code; 5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
 
@@ -242,6 +243,15 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
 - **Fixed: stale cached answers.** Answers were cached per knowledge-base version only, so a "not found"
   cached before a document was uploaded was served afterwards, and a cached answer could still quote a
   document after it was deleted. Uploading or deleting a document now clears that version's cache.
+- **The support check has removed correct claims on real answers, and has caught no real contradiction
+  yet.** On real runs it wrongly removed correct claims three times (M08, T05 and D116, the last at a
+  contradiction score of 0.967). The pattern: a source sentence that lists a pitfall ("Treating
+  registration as the same thing as issuance") is read as asserting it, so a correct claim restating it
+  as a negative ("registration is not the same as issuance") scores as contradicted. A narrow exemption
+  now keeps a negated claim, with no warning words of its own, on a sentence that has warning words
+  ("mistake", "error", "avoid"...) or a list of two or more "-ing" items. It did not change the
+  synthetic flip results, but it is untested on a real run and a different phrasing can still be removed.
+  The check's measured value rests on the synthetic flip test, not on real answers.
 - **The scores are noisy.** With 12, 10 and 4 questions per group, the same model on the same questions
   moves by 10 to 15 points between runs, so single-run differences should not be read as progress.
 - **Free-tier limits distort testing.** Runs hit the daily and per-minute token limits; affected
@@ -295,7 +305,7 @@ src/rag/            backend: ingest/, retrieve.py, rerank.py, answer.py, verify.
 web/                React + TypeScript interface
 eval/               corpus, question sets, saved results
 docs/               threat model, demo script, project status
-tests/              407 tests
+tests/              412 tests
 ```
 
 ## Documents

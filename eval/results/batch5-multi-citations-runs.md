@@ -32,3 +32,18 @@ Genuine meaning flips on the synthetic benchmark score 0.97 or higher. Threshold
 claim was removed as contradicted. One of the two affected questions ended in a rate-limit error, so it
 was not re-confirmed on a real answer.
 Synthetic flip benchmark at 0.85: negation 0% pass, antonym 11%, swapped numbers 34%, true claims 100% kept.
+
+# Batch 2 re-run on the merged code (main, 98ed7e3), real model, support check on
+
+Corpus `eval/corpus`, 52 questions, `openai/gpt-oss-120b`. Numbers read from the GitHub Actions log.
+
+| Status accuracy | Wrongly refused | Refusals correct | Citation precision | Latency p50 / p95 |
+|---:|---:|---:|---:|---:|
+| 92% (4 wrong) | 2% | 100% | 88% | 3.0 s / 21.9 s |
+
+Earlier clean-corpus runs of batch 2 (before the support check existed): 94% and 96%.
+
+The four wrong cases: D116 (the support check removed a correct claim, contradiction score 0.967, a
+negated restatement of a pitfall sentence); D047 and D144 (verifier: quote not found word for word);
+D071 (verifier: low word overlap). A narrow "pitfall restatement" exemption was added afterwards; it is
+not yet confirmed on a real run.

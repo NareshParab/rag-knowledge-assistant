@@ -87,7 +87,7 @@ no built-in HTTPS.
 
 ## 6. Cloud and DevOps concerns
 - Runs locally today; it is not deployed on AWS, Azure or GCP.
-- Cloud pieces actually used: a hosted LLM API (Groq), GitHub Actions CI (lint, 407 backend tests,
+- Cloud pieces actually used: a hosted LLM API (Groq), GitHub Actions CI (lint, 412 backend tests,
   28 frontend tests, pip-audit, gitleaks, a check that the committed frontend build is current), a
   manually triggered "answer evaluation" workflow that runs real-model tests using a repository
   secret, and GitHub secrets for the API key.
@@ -117,7 +117,7 @@ A second question set (26 questions) separates multi-passage and "trap" question
 outcomes, but multi-passage citations are incomplete. Small samples (12, 10, 4); say so.
 
 ## 9. Testing and quality
-407 Python tests and 28 interface tests; a 40-attack and 30-benign-question guard test; hostile
+412 Python tests and 28 interface tests; a 40-attack and 30-benign-question guard test; hostile
 upload tests; verifier tests including injected-model scenarios; saved evaluation results shown in
 the app; a synthetic mutation benchmark for the entailment check (negation, number swap, antonym).
 
