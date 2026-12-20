@@ -124,7 +124,8 @@ Saved runs are in [eval/results](eval/results) and shown on the Evaluation page.
 |---|---:|---:|---:|---:|
 | 1 (tuned on) | 53 | 100% | 0% | 100% |
 | 2 (not tuned on) | 52 | 96% | 2% | 100% |
-| 2 again (current code, support check on) | 52 | 92% | 2% | 100% |
+| 2 again (merged code, support check on) | 52 | 92% | 2% | 100% |
+| 2 again (with the pitfall exemption) | 52 | 98% | 2% | 100% |
 | 3 (earlier code) | 52 | 96% | 0% | 100% |
 | 4 (earlier code; 5 hit the daily limit) | 52 | 87% (96% of the 47 answered) | 4% | 100% |
 
@@ -250,7 +251,9 @@ The full analysis, mapped to the OWASP Top 10 for LLM applications, is in
   as a negative ("registration is not the same as issuance") scores as contradicted. A narrow exemption
   now keeps a negated claim, with no warning words of its own, on a sentence that has warning words
   ("mistake", "error", "avoid"...) or a list of two or more "-ing" items. It did not change the
-  synthetic flip results, but it is untested on a real run and a different phrasing can still be removed.
+  synthetic flip results. On a real batch 2 re-run D116 was answered, but that run also scored 98% against
+  92% the time before, partly because two verifier removals did not recur, so the run-to-run swing is
+  as large as the effect. A different phrasing can still be removed.
   The check's measured value rests on the synthetic flip test, not on real answers.
 - **The scores are noisy.** With 12, 10 and 4 questions per group, the same model on the same questions
   moves by 10 to 15 points between runs, so single-run differences should not be read as progress.

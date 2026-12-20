@@ -47,3 +47,10 @@ The four wrong cases: D116 (the support check removed a correct claim, contradic
 negated restatement of a pitfall sentence); D047 and D144 (verifier: quote not found word for word);
 D071 (verifier: low word overlap). A narrow "pitfall restatement" exemption was added afterwards; it is
 not yet confirmed on a real run.
+
+## Batch 2 again, with the pitfall exemption (branch claude/fervent-edison-2c8vps, 04bd158)
+
+98% status accuracy (1 wrong of 52), wrongly refused 2%, refusals correct 100%, citation precision 87%,
+latency p50 / p95 3.6 s / 22.0 s. D116 was answered. The only wrong case was D071 (verifier, low word
+overlap). D047 and D144 (verifier quote-not-found) did not recur, so part of the gain from 92% is
+run-to-run variation in the model's quotes, not the exemption. One run each; treat 92% vs 98% as noise-level.
