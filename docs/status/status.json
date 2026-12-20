@@ -1,6 +1,6 @@
 {
-  "asOf": "5 December 2026",
-  "branch": "eval-hardening (Days 1-4 are merged into main)",
+  "asOf": "20 December 2026",
+  "branch": "main (everything is merged; no open pull requests)",
   "areas": [
     {
       "name": "Document ingestion (upload, parse, chunk)",
@@ -13,7 +13,7 @@
       "name": "Database and storage",
       "weight": 8,
       "done": 90,
-      "doneText": "One SQLite file with keyword index, vector index, versioned knowledge bases (build, activate, retire, delete) and an answer cache.",
+      "doneText": "One SQLite file with keyword index, vector index, versioned knowledge bases (build, activate, retire, delete) and an answer cache. The answer cache is cleared when a document is uploaded or deleted (two stale-answer bugs found by hands-on testing and fixed with tests).",
       "todo": "Nothing planned beyond a backup/export option."
     },
     {
@@ -27,8 +27,8 @@
       "name": "Answer generation and checking",
       "weight": 14,
       "done": 85,
-      "doneText": "Guard against tricks and calculation requests, evidence gate, JSON answers with quotes, a no-model verifier, status for every outcome, token pacing, rate limit.",
-      "todo": "The verifier cannot catch a claim that contradicts its quote (a dropped 'not'). Near-miss questions can still get a related answer."
+      "doneText": "Guard against tricks and calculation requests, evidence gate, JSON answers with quotes, a no-model verifier, status for every outcome, token pacing, rate limit. Support check: a small local language-inference model drops claims their own source contradicts (threshold 0.85, plus a narrow exemption for negated restatements of pitfall sentences). Multi-part questions retrieve and send more passages.",
+      "todo": "The support check catches contradictions, not over-claims. On real answers it wrongly removed correct claims three times and has caught no real contradiction yet; its measured value is on a synthetic flip test. Multi-passage answers cite every needed passage only about half the time (50%, 67%, 50% over three runs); a fix was tried and did not help. Near-miss questions can still get a related answer."
     },
     {
       "name": "Language-model connection",
@@ -48,29 +48,29 @@
       "name": "Evaluation and measurement",
       "weight": 10,
       "done": 90,
-      "doneText": "Retrieval ablation, gate calibration, answer metrics, failure reports, retry on rate limits, daily batches, saved results the dashboard can read. All 209 questions run on a real model.",
-      "todo": "An in-app evaluation page (frontend)."
+      "doneText": "Retrieval ablation, gate calibration, answer metrics, failure reports, retry on rate limits, daily batches, saved results the dashboard can read. 235 questions run on a real model, including 26 multi-passage, trap and unanswerable ones scored by question type, a synthetic meaning-flip benchmark for the support check, and a per-case list of evidence an answer left out.",
+      "todo": "Groups of 12, 10 and 4 questions are small, and the same model on the same questions moves 10 to 15 points between runs. One document and one model only."
     },
     {
       "name": "Security hardening",
       "weight": 8,
       "done": 85,
-      "doneText": "Guard hardened (disguised attacks), links and markup blocked in answers, optional bearer token, read-only demo mode, request-size and document-count limits, hardening headers, no content in logs or errors, upload and filename tests, dependency audit in CI, secret scanning, written threat model.",
+      "doneText": "Guard hardened (disguised attacks), links and markup blocked in answers, optional bearer token, read-only demo mode, request-size and document-count limits, hardening headers, no content in logs or errors, upload and filename tests, dependency audit in CI, secret scanning, written threat model. Support check against twisted quotes.",
       "todo": "Chat history is not screened; the guard is a filter, not a proof; no user accounts. These are listed in the threat model."
     },
     {
       "name": "Frontend (web interface)",
       "weight": 18,
       "done": 96,
-      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (stage-by-stage cards with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 26 tests plus a real-browser run. Phone-width layout checked; tab icon.",
-      "todo": "Nothing planned. Chat screenshots for the README (from a real-model session)."
+      "doneText": "Chat with streaming progress, citation chips, highlighted quotes and a passage viewer; knowledge-base manager (create, upload, replace all documents, delete); access-token prompt; conversation history; served by the backend with no Node needed; Pipeline inspector (8 stage cards incl. the support check with plain-language verdicts, ranked passages with keyword, meaning and re-rank scores) and evaluation dashboard (headline numbers, per-topic accuracy, list of failures); 28 tests plus a real-browser run. Phone-width layout checked; tab icon.",
+      "todo": "Nothing planned. README screenshots are done."
     },
     {
       "name": "Documentation, CI and packaging",
       "weight": 6,
       "done": 92,
-      "doneText": "README rewritten (what it is, architecture diagram, quick start, measured results with caveats, design decisions, known limits), threat model (17 threats, each tied to a test), 3-minute demo script, resume text, CI with six checks.",
-      "todo": "Optional: screenshots in the README; make the repository public."
+      "doneText": "README rewritten (what it is, architecture diagram, quick start, measured results with caveats and an honest account of the multi-passage fix that did not work, design decisions, known limits), threat model (17 threats, each tied to a test), 3-minute demo script, resume text, CI with six checks.",
+      "todo": "The beginner PDF guide does not yet describe the support check. Repository is public as far as GitHub reports (checked 17 Dec)."
     }
   ],
   "results": {
@@ -99,6 +99,24 @@
         "87% (96% of the 47 answered)",
         "4%",
         "100%"
+      ],
+      [
+        "Batch 2 again (merged code, support check on)",
+        "92%",
+        "2%",
+        "100%"
+      ],
+      [
+        "Batch 2 again (with pitfall exemption)",
+        "98%",
+        "2%",
+        "100%"
+      ],
+      [
+        "Batch 5 (26 multi-passage, trap and unanswerable; three runs)",
+        "88% to 96%",
+        "0%",
+        "100%"
       ]
     ],
     "head": [
@@ -107,21 +125,38 @@
       "Answerable wrongly refused",
       "Refusals correct"
     ],
-    "note": "About 93% on all 209, about 96% on the 204 that received an answer. Your questions follow your document's wording closely, and I tuned fixes while looking at these results, so real-world accuracy will be somewhat lower."
+    "note": "About 93% on the first 209, about 96% on the 204 that received an answer. Your questions follow your document's wording closely, and fixes were made while looking at these results, so real-world accuracy will be lower. Multi-passage answers are right about 92% of the time but cite every needed passage only about half the time. The last batch 2 jump (92% to 98%) is mostly run-to-run noise."
   },
-  "tests": "357 automated tests (100+ security tests), lint clean.",
+  "tests": "412 Python tests and 28 interface tests, lint clean, CI with six checks (all green on main).",
   "next": [
-    "Merge the Day 8 pull request.",
-    "Make the repository public and archive the old Nexus repo.",
-    "Optional: a second, independent document; screenshots in the README."
+    "Run the project on a second, independent document.",
+    "Optional: understand and fix incomplete multi-passage citations (retrieval gap, model citing one of two sources).",
+    "Optional: refresh the PDF guide for the support check."
   ],
   "risks": [
-    "Daily model allowance is shared by testing and evaluation, so re-checks wait for it to reset.",
-    "The daily token limit slows real-model testing; each model has its own allowance, so a second model can be used on the same day.",
-    "Only one document has been tested. A second, independent document would show whether the settings generalise.",
-    "The verifier is strict by design. It sometimes removes correct claims that paraphrase a list."
+    "Only one document and one model have been tested; real-world accuracy will be lower than the headline numbers.",
+    "The free daily token limit caps real-model testing; scores swing 10 to 15 points between identical runs, so single-run differences are not evidence.",
+    "The support check has wrongly removed correct claims on real answers and has not yet caught a real contradiction; it cannot catch over-claims.",
+    "The verifier is strict by design and sometimes removes a correct claim that rephrases its source.",
+    "Local, single-user and not deployed: no accounts, no OCR for scanned PDFs."
   ],
   "log": [
+    [
+      "20 Dec 2026",
+      "Batch 2 re-run with the pitfall exemption: 98%, D116 answered; mostly noise-level versus 92%. Status file refreshed."
+    ],
+    [
+      "17 Dec 2026",
+      "Merged: wider retrieval for multi-part questions, support-check threshold 0.7 to 0.85, per-case miss logging, honest results. Hands-on inspection found two stale-answer cache bugs (after upload, after delete); fixed with tests. Batch 2 on merged code scored 92%; one correct claim removed by the support check, fixed with a narrow exemption."
+    ],
+    [
+      "16 Dec 2026",
+      "Batch 5 re-runs: multi-passage citation coverage 50%, 67%, 50%. A local check of four misses showed a retrieval gap, two cases of the model citing one of two given sources, and one scoring quirk. Work on it stopped and was documented."
+    ],
+    [
+      "9 Dec 2026",
+      "Added the support check (contradiction detection) and 26 multi-passage, trap and unanswerable questions; synthetic flip benchmark: negations 0% pass, antonyms 11%."
+    ],
     [
       "8 Dec 2026",
       "Day 8: README rewrite with architecture diagram, demo script, resume text, phone-width layout and tab icon. Found by hands-on testing: a document that contains its own answer key pollutes retrieval; documented, with a tip."
