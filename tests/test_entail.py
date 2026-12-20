@@ -7,7 +7,7 @@ import pytest
 
 from rag.answer import answer_question
 from rag.config import Settings
-from rag.entail import FakeEntailer, OnnxEntailer, check_claims, premise_for
+from rag.entail import FakeEntailer, OnnxEntailer, check_claims, pitfall_restatement, premise_for
 from rag.evaluation.answers import load_cases
 from rag.evaluation.entailment import antonym, first_clause, negate, swap_numbers
 from rag.llm import FakeLLM
@@ -84,9 +84,45 @@ def test_the_default_threshold_keeps_a_moderate_score_but_removes_a_strong_one()
         _FixedScores(0.77), [claim], ev, contradiction_max=limit, entailment_min=0.0
     )
     assert kept == [claim]
+    flip = _claim("Scope 3 reporting is not required for large firms.")
     kept, removed, _ = check_claims(
-        _FixedScores(0.98), [claim], ev, contradiction_max=limit, entailment_min=0.0
+        _FixedScores(0.98),
+        [flip],
+        {"E1": "Scope 3 reporting is required for large firms."},
+        contradiction_max=limit,
+        entailment_min=0.0,
     )
+    assert kept == [] and removed == ["contradicted"]
+
+
+def test_a_negated_claim_on_a_pitfall_sentence_is_not_removed():
+    # real case (batch 2, D116): scored 0.967 contradiction, yet the claim is correct
+    premise = (
+        "Ignoring monitoring costs and buffer deductions. "
+        "Treating registration as the same thing as issuance."
+    )
+    claim = _claim("Registration is not the same as issuance of credits.")
+    kept, removed, detail = check_claims(
+        _FixedScores(0.97), [claim], {"E1": premise}, contradiction_max=0.85, entailment_min=0.0
+    )
+    assert kept == [claim] and removed == [] and detail[0]["pitfall_exempt"] is True
+
+
+@pytest.mark.parametrize(
+    ("premise", "claim"),
+    [
+        ("Scope 3 reporting is required for large firms.", "Scope 3 reporting is not required."),
+        ("Calculating Scope 2 is required for all firms.", "Calculating Scope 2 is not required."),
+        ("A common mistake is to omit refrigerants.", "Omitting refrigerants is not a mistake."),
+        ("Common errors: missing refrigerants.", "Refrigerants are required for every firm."),
+    ],
+)
+def test_the_pitfall_exemption_does_not_cover_real_flips(premise, claim):
+    assert pitfall_restatement(premise, claim) is False
+    kept, removed, _ = check_claims(
+        _FixedScores(0.98), [_claim(claim)], {"E1": premise},
+        contradiction_max=0.85, entailment_min=0.0,
+    )  # fmt: skip
     assert kept == [] and removed == ["contradicted"]
 
 
